@@ -546,14 +546,49 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         expect(await dues.countDocuments({ status: 'PAID' })).toBe(2);
       });
 
-      it('separates carga debt from titular debt and preserves manual restrictions', async () => {
+      it('blocks the whole family for any overdue due and allows only the titular to pay', async () => {
         await enableBlock();
         now = new Date('2026-11-06T03:00:00Z');
-        await bankPayment([dueIds[1]], 50, 'carga');
-        expect((await call('/court-reserve', {}, 'test2@example.invalid')).status).toBe(201);
-        expect((await call('/court-reserve', {})).status).toBe(403);
+        expect(await portal.permissions(email)).toMatchObject({ canPay: true, canReserve: false });
+        expect(await portal.permissions('test2@example.invalid')).toMatchObject({
+          canPay: false,
+          canReserve: false,
+          householdHasOverdueDues: true,
+        });
+        await expect(core.quote(carga, [dueIds[1]])).rejects.toMatchObject({ status: 403 });
+        expect(
+          (
+            await call(
+              '/membership-billing/checkout',
+              { dueIds: [dueIds[1]] },
+              'test2@example.invalid',
+            )
+          ).status,
+        ).toBe(403);
+
+        await bankPayment([dueIds[1]], 50, 'carga-paid-by-titular');
+        expect(await portal.permissions(email)).toMatchObject({ canReserve: false });
+        expect(await portal.permissions('test2@example.invalid')).toMatchObject({
+          canReserve: false,
+        });
+        expect((await call('/court-reserve', {}, 'test2@example.invalid')).status).toBe(403);
+
+        await bankPayment([dueIds[0]], 180, 'titular-paid');
+        expect(await portal.permissions(email)).toMatchObject({ canReserve: true });
+        expect(await portal.permissions('test2@example.invalid')).toMatchObject({
+          canReserve: true,
+          householdHasOverdueDues: false,
+        });
+
+        await dues.updateOne({ _id: dueIds[1] }, { $set: { status: 'OPEN' } });
+        expect(await portal.permissions(email)).toMatchObject({ canReserve: false });
+        expect(await portal.permissions('test2@example.invalid')).toMatchObject({
+          canReserve: false,
+          householdHasOverdueDues: true,
+        });
+
+        await dues.updateOne({ _id: dueIds[1] }, { $set: { status: 'PAID' } });
         await members.updateOne({ _id: own }, { $set: { updatePayment: false } });
-        await bankPayment([dueIds[0]], 180, 'manual-restriction');
         expect(await portal.permissions(email)).toMatchObject({
           canReserve: false,
           reason: 'LEGACY_ACCESS_REVIEW',

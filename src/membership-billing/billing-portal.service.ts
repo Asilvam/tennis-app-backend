@@ -61,10 +61,12 @@ export class BillingPortalService {
 
   async permissions(email: string) {
     const actor = await this.actor(email);
+    const canPay = actor.role === 'admin' || actor.partnerType === 'Titular';
     if (!this.enabled())
       return {
         ...reservationPermissions(actor),
         autoBlockEnabled: false,
+        canPay,
         name: actor.namePlayer,
         role: actor.role,
         memberId: String(actor._id),
@@ -75,12 +77,15 @@ export class BillingPortalService {
     assertConfiguration(config);
     const exempt = actor.role === 'admin';
     const review = !actor.billingStartPeriod && config.autoBlockEnabled && !exempt;
-    const financial = actor.billingStartPeriod
-      ? await this.core.assessFinancialAccess(String(actor._id))
-      : null;
+    const financial = config.autoBlockEnabled
+      ? await this.core.assessHouseholdFinancialAccess(String(actor._id))
+      : actor.billingStartPeriod
+        ? await this.core.assessFinancialAccess(String(actor._id))
+        : null;
     return {
       ...reservationPermissions(actor, financial || undefined, review),
       autoBlockEnabled: config.autoBlockEnabled,
+      canPay,
       name: actor.namePlayer,
       role: actor.role,
       memberId: String(actor._id),

@@ -23,6 +23,7 @@ import {
   addMonths,
   assertBillingStart,
   assertCanManage,
+  assertCanPayDues,
   assertConfiguration,
   assertMemberId,
   assertPaymentPeriod,
@@ -230,6 +231,7 @@ export class MembershipBillingService {
       throw new BadRequestException('Seleccion de cuotas invalida.');
     dueIds.forEach(assertMemberId);
     const actor = await this.member(actorId, session);
+    assertCanPayDues(actor);
     const selected = await this.dues
       .find({ _id: { $in: dueIds } })
       .session(session)
@@ -306,6 +308,59 @@ export class MembershipBillingService {
     const member = await this.member(memberId);
     const rows = await this.dues.find({ beneficiaryId: member._id }).lean().exec();
     return financialAccess(member, rows as BillingDue[], config, now);
+  }
+
+  async assessHouseholdFinancialAccess(memberId: string) {
+    const now = this.clock();
+    const config = await this.configuration();
+    const actor = await this.member(memberId);
+    let titular = actor;
+
+    if (actor.partnerType !== 'Titular' && actor.titularId) {
+      const linkedTitular = await this.members.findById(actor.titularId).lean().exec();
+      if (linkedTitular?.partnerType === 'Titular') titular = linkedTitular as BillingMember;
+    }
+
+    const household =
+      titular.partnerType === 'Titular'
+        ? [
+            titular,
+            ...((await this.members
+              .find({ titularId: titular._id })
+              .lean()
+              .exec()) as BillingMember[]),
+          ]
+        : [actor];
+    const householdIds = household.map((person) => person._id);
+    const dues = (await this.dues
+      .find({ beneficiaryId: { $in: householdIds } })
+      .lean()
+      .exec()) as BillingDue[];
+    const assessments = household.map((person) =>
+      financialAccess(
+        person,
+        dues.filter((row) => String(row.beneficiaryId) === String(person._id)),
+        config,
+        now,
+      ),
+    );
+    const own =
+      assessments[household.findIndex((person) => String(person._id) === String(actor._id))];
+    const householdHasOverdueDues = assessments.some((assessment) => assessment.hasOverdueDues);
+    const householdBillingReviewRequired = assessments.some(
+      (assessment) => assessment.billingReviewRequired,
+    );
+
+    return {
+      ...own,
+      financiallyRestricted:
+        actor.statePlayer &&
+        config.autoBlockEnabled &&
+        actor.role !== 'admin' &&
+        (householdHasOverdueDues || householdBillingReviewRequired),
+      householdHasOverdueDues,
+      householdBillingReviewRequired,
+    };
   }
 
   async paymentHistory(actorId: string, beneficiaryId: string = actorId, page = 1, pageSize = 20) {

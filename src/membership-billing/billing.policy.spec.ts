@@ -6,6 +6,7 @@ import {
   assertAmount,
   assertBillingStart,
   assertCanManage,
+  assertCanPayDues,
   assertConfiguration,
   assertMemberId,
   assertPaymentPeriod,
@@ -46,6 +47,14 @@ const due = (period = '2026-10', changes: Partial<BillingDue> = {}): BillingDue 
 const october = new Date('2026-10-17T15:00:00Z');
 
 describe('Membership billing rules (no network or database)', () => {
+  it('allows only a titular or administrator to pay membership dues', () => {
+    expect(() => assertCanPayDues(member())).not.toThrow();
+    expect(() => assertCanPayDues(member({ role: 'admin', partnerType: 'Carga' }))).not.toThrow();
+    expect(() => assertCanPayDues(member({ partnerType: 'Carga' }))).toThrow(
+      'Solo el titular puede pagar las mensualidades del grupo familiar.',
+    );
+  });
+
   it('keeps manual restriction independent of login and automatic debt controls', () => {
     expect(reservationPermissions(member({ role: 'admin', updatePayment: false })).canReserve).toBe(
       false,
@@ -87,6 +96,17 @@ describe('Membership billing rules (no network or database)', () => {
         financiallyRestricted: false,
       }).canReserve,
     ).toBe(false);
+  });
+  it('reports family delinquency as the reservation restriction without exposing family totals', () => {
+    expect(
+      reservationPermissions(member(), {
+        financiallyRestricted: true,
+        hasOverdueDues: false,
+        householdHasOverdueDues: true,
+        overduePeriods: [],
+        overdueAmount: 0,
+      }),
+    ).toMatchObject({ canReserve: false, reason: 'OVERDUE_DUES', hasOverdueDues: true });
   });
   it('requires independent approved opt-in for termination, not generation alone', () => {
     const config = proposedBillingConfiguration();

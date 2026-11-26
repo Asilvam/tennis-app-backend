@@ -152,6 +152,12 @@ export function assertCanManage(actor: BillingMember, beneficiary: BillingMember
   throw new ForbiddenException('No puedes gestionar mensualidades de este socio.');
 }
 
+export function assertCanPayDues(actor: BillingMember): void {
+  if (!actor?.statePlayer) throw new ForbiddenException('La cuenta no esta activa.');
+  if (actor.role === 'admin' || actor.partnerType === 'Titular') return;
+  throw new ForbiddenException('Solo el titular puede pagar las mensualidades del grupo familiar.');
+}
+
 export function priceFor(member: BillingMember, period: string, config: BillingConfiguration) {
   assertConfiguration(config);
   assertPeriod(period);
@@ -297,6 +303,7 @@ export function reservationPermissions(
   financial?: {
     financiallyRestricted: boolean;
     hasOverdueDues?: boolean;
+    householdHasOverdueDues?: boolean;
     overduePeriods: string[];
     overdueAmount?: number;
     billingReviewRequired?: boolean;
@@ -306,12 +313,13 @@ export function reservationPermissions(
 ) {
   const exempt = member.role === 'admin';
   const manual = member.updatePayment === false;
+  const hasOverdueDues = financial?.householdHasOverdueDues ?? financial?.hasOverdueDues === true;
   const restricted =
     manual || (!exempt && Boolean(startReview || financial?.financiallyRestricted));
   const reason = !member.statePlayer
     ? 'INACTIVE_ACCOUNT'
     : financial?.financiallyRestricted && !exempt
-      ? financial.hasOverdueDues === false && financial.billingReviewRequired
+      ? !hasOverdueDues && financial.billingReviewRequired
         ? 'BILLING_DUES_REVIEW'
         : 'OVERDUE_DUES'
       : manual
@@ -326,7 +334,7 @@ export function reservationPermissions(
     reason,
     exempt,
     manualReservationBlocked: manual,
-    hasOverdueDues: financial?.hasOverdueDues === true,
+    hasOverdueDues,
     overduePeriods: financial?.overduePeriods || [],
     overdueAmount: financial?.overdueAmount || 0,
     billingReviewRequired: financial?.billingReviewRequired === true,
