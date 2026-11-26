@@ -1,6 +1,7 @@
 export const BILLING_TIMEZONE = 'America/Santiago';
 export const BILLING_CONFIG_KEY = 'MONTHLY_MEMBERSHIP';
 export const BILLING_START_PERIOD = '2026-10';
+export const BILLING_PREPAID_FROM_PERIOD = '2026-12';
 
 export type PricingMode = 'STANDARD' | 'TEST';
 export type BillingMemberType = 'TITULAR' | 'CARGA';

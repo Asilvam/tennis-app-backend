@@ -12,6 +12,7 @@ import {
   BillingMember,
   BillingMemberType,
   BILLING_CONFIG_KEY,
+  BILLING_PREPAID_FROM_PERIOD,
   BILLING_TIMEZONE,
 } from './billing.types';
 
@@ -69,9 +70,16 @@ export function periodsBetween(first: string, last: string): string[] {
 }
 
 export function dueAt(period: string): Date {
-  return DateTime.fromISO(`${addMonths(period, 1)}-06T00:00:00`, { zone: BILLING_TIMEZONE })
-    .toUTC()
-    .toJSDate();
+  assertPeriod(period);
+  return period < BILLING_PREPAID_FROM_PERIOD ? legacyDueAt(period) : localDaySix(period);
+}
+
+export function legacyDueAt(period: string): Date {
+  return localDaySix(addMonths(period, 1));
+}
+
+function localDaySix(period: string): Date {
+  return DateTime.fromISO(`${period}-06T00:00:00`, { zone: BILLING_TIMEZONE }).toUTC().toJSDate();
 }
 
 export function assertConfiguration(config: BillingConfiguration): void {

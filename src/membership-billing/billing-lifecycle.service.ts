@@ -13,6 +13,7 @@ import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { ClientSession, Model } from 'mongoose';
 import { createHash } from 'crypto';
+import { DateTime } from 'luxon';
 import { Register } from '../register/entities/register.entity';
 import { AuditLog } from '../audit-log/entities/audit-log.entity';
 import { MembershipDue } from './entities/membership-due.entity';
@@ -272,11 +273,11 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
     );
   }
 
-  async processMember(id: string, now = this.clock()) {
+  async processMember(id: string, now = this.clock(), generate = true) {
     await this.indexesReady();
     return this.members.db.transaction(async (session) => {
       const config = await this.configuration(session);
-      if (!config?.automation?.enabled && !config?.automation?.terminationEnabled)
+      if (!(generate && config?.automation?.enabled) && !config?.automation?.terminationEnabled)
         return { outcome: 'DISABLED' };
       const member = await this.members
         .findById(id)
@@ -285,7 +286,7 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
         .lean();
       if (!member?.statePlayer || !member.billingStartPeriod) return { outcome: 'SKIPPED' };
       const before = await this.dues.find({ beneficiaryId: member._id }).session(session).lean();
-      if (config.automation.enabled)
+      if (generate && config.automation.enabled)
         await this.core.ensureMemberDues(member, monthAt(now), config, session);
       const rows = await this.dues.find({ beneficiaryId: member._id }).session(session).lean();
       const created = rows.filter(
@@ -383,21 +384,35 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
   }
 
   @Cron('0 0 * * * *', { timeZone: BILLING_TIMEZONE })
-  async tick() {
+  async scheduledTick() {
+    const now = this.clock();
+    const local = DateTime.fromJSDate(now, { zone: BILLING_TIMEZONE });
+    // Only the legacy termination process needs an hourly check.
+    return this.tick(local.hour === local.startOf('day').hour, now);
+  }
+
+  async tick(allowGeneration = true, now = this.clock()) {
     if (this.running || this.settings.get('MEMBERSHIP_BILLING_ADMIN_ENABLED') !== 'true') return;
     this.running = true;
     try {
       const config = await this.configuration();
-      if (!config?.automation?.enabled && !config?.automation?.terminationEnabled) return;
+      const terminate = config?.automation?.terminationEnabled === true;
+      const period = monthAt(now);
+      const eventId = `membership:generation-complete:${period}`;
+      const generate =
+        allowGeneration &&
+        config?.automation?.enabled === true &&
+        !(await this.audit.exists({ eventId }));
+      if (!generate && !terminate) return;
       await this.indexesReady();
-      const now = this.clock();
+      let incomplete = false;
       for await (const member of this.members
         .find({ statePlayer: true, billingStartPeriod: { $exists: true } })
         .select('_id')
         .lean()
         .cursor()) {
         try {
-          const pending = config.automation.terminationEnabled
+          const pending = terminate
             ? await this.payments
                 .find({
                   'allocations.beneficiaryId': member._id,
@@ -414,10 +429,30 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
               /* Uncertain evidence remains a review hold, never grounds for termination. */
             }
           }
-          await this.processMember(String(member._id), now);
+          const result = await this.processMember(String(member._id), now, generate);
+          if (result.outcome === 'DISABLED') incomplete = true;
         } catch (error) {
+          incomplete = true;
           this.logger.error(`Monthly processing failed member=${member._id}: ${error.message}`);
         }
+      }
+      if (generate && !incomplete && (await this.configuration())?.automation?.enabled) {
+        await this.audit.updateOne(
+          { eventId },
+          {
+            $setOnInsert: {
+              entityType: 'MEMBERSHIP_PAYMENT',
+              entityId: period,
+              action: 'STATE_CHANGE',
+              performedBy: 'SYSTEM',
+              performedByUser: 'Mensualidades CTQ',
+              description: 'MEMBERSHIP_MONTHLY_GENERATION_COMPLETED',
+              metadata: { reason: 'MEMBERSHIP_MONTHLY_GENERATION_COMPLETED' },
+              timestamp: now,
+            },
+          },
+          { upsert: true, timestamps: { updatedAt: false } },
+        );
       }
     } catch (error) {
       this.logger.error(`Monthly processing unavailable: ${error.message}`);

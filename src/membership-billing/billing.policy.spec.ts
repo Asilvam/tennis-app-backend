@@ -149,7 +149,9 @@ describe('Membership billing rules (no network or database)', () => {
   it('calculates month and due boundary in Chile instead of server UTC', () => {
     expect(monthAt(new Date('2026-11-01T02:00:00Z'))).toBe('2026-10');
     expect(dueAt('2026-10').toISOString()).toBe('2026-11-06T03:00:00.000Z');
-    expect(dueAt('2026-12').toISOString()).toBe('2027-01-06T03:00:00.000Z');
+    expect(dueAt('2026-11').toISOString()).toBe('2026-12-06T03:00:00.000Z');
+    expect(dueAt('2026-12').toISOString()).toBe('2026-12-06T03:00:00.000Z');
+    expect(dueAt('2027-01').toISOString()).toBe('2027-01-06T03:00:00.000Z');
   });
   it.each(['2026-03', '2026-04', '2026-08', '2026-09'])(
     'uses the first valid instant of local day 6 across DST for %s',
@@ -342,6 +344,24 @@ describe('Membership billing rules (no network or database)', () => {
       financialAccess(member(), [due()], config, new Date('2026-11-06T03:00:00Z'))
         .financiallyRestricted,
     ).toBe(true);
+  });
+  it('checks the December fee at the start of December 6 and releases it after settlement', () => {
+    const config = {
+      ...proposedBillingConfiguration(),
+      autoBlockEnabled: true,
+      activation: { migrationReviewed: true },
+    };
+    const person = member({ billingStartPeriod: '2026-12' });
+    const december = due('2026-12');
+    const cutoff = new Date('2026-12-06T03:00:00.000Z');
+    expect(
+      financialAccess(person, [december], config, new Date(+cutoff - 1)).financiallyRestricted,
+    ).toBe(false);
+    expect(financialAccess(person, [december], config, cutoff).financiallyRestricted).toBe(true);
+    expect(
+      financialAccess(person, [{ ...december, status: 'PAID' }], config, cutoff)
+        .financiallyRestricted,
+    ).toBe(false);
   });
   it('a newer payment does not excuse an older debt, and an unexpired new month does not block', () => {
     const config = {
