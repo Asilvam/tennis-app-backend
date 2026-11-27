@@ -42,7 +42,7 @@ describe('CourtReserveService payment callbacks', () => {
 
   it('updates a paid reservation and stores payment traceability', async () => {
     const { service, model, auditLogService } = createService();
-    model.findOne.mockReturnValue({ exec: jest.fn().mockResolvedValue({ state: false, wasPaid: false }) });
+    model.findOne.mockReturnValue({ select: jest.fn().mockReturnThis(), exec: jest.fn().mockResolvedValue({ state: false, wasPaid: false }) });
     model.findOneAndUpdate.mockReturnValue({
       exec: jest.fn().mockResolvedValue({ idCourtReserve: 'reserve-1', wasPaid: true }),
     });
@@ -120,7 +120,7 @@ describe('CourtReserveService payment callbacks', () => {
 
   it('records an approved payment for review when another reservation owns the slot', async () => {
     const { service, model, slots } = createService();
-    model.findOne.mockReturnValue({ exec: jest.fn().mockResolvedValue({ wasPaid: false }) });
+    model.findOne.mockReturnValue({ select: jest.fn().mockReturnThis(), exec: jest.fn().mockResolvedValue({ wasPaid: false }) });
     slots.confirm.mockResolvedValue(false);
     model.findOneAndUpdate.mockReturnValue({
       exec: jest.fn().mockResolvedValue({ state: false, wasPaid: true, reservationStatus: 'PAYMENT_REVIEW_REQUIRED' }),
@@ -150,6 +150,7 @@ describe('CourtReserveService payment callbacks', () => {
     };
     const { service, model, slots } = createService(policy);
     model.findOne.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue({ idCourtReserve: 'rank', wasPaid: false, isForRanking: true }),
     });
     model.findOneAndUpdate.mockReturnValue({
@@ -172,6 +173,7 @@ describe('CourtReserveService payment callbacks', () => {
     const policy = { withBookingPolicy: jest.fn() };
     const { service, model, slots } = createService(policy);
     model.findOne.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue({
         idCourtReserve: 'rank',
         wasPaid: true,
@@ -191,7 +193,11 @@ describe('CourtReserveService payment callbacks', () => {
     const policy = { withBookingPolicy: jest.fn(async (_reserve, _exclude, operation) => operation(session)) };
     const { service, model, slots } = createService(policy);
     const reserve = { idCourtReserve: 'rank', wasPaid: false, isForRanking: true };
-    model.findOne.mockReturnValue({ session: jest.fn().mockReturnThis(), exec: jest.fn().mockResolvedValue(reserve) });
+    model.findOne.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
+      session: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(reserve),
+    });
     const update = {
       session: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue({ ...reserve, wasPaid: true }),

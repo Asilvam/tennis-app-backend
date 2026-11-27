@@ -3,6 +3,7 @@ import { CourtReserveService } from './court-reserve.service';
 import { CreateCourtReserveDto } from './dto/create-court-reserve.dto';
 import { UpdateCourtReserveDto } from './dto/update-court-reserve.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AdminGuard } from '../auth/guards/admin.guard';
 import { InternalApiKeyGuard } from '../auth/guards/internal-api-key.guard';
 import { PaymentConfirmationDto } from './dto/payment-confirmation.dto';
 import { ReservationHistoryQueryDto } from './dto/reservation-history-query.dto';
@@ -65,6 +66,18 @@ export class CourtReserveController {
   @Get('active/:namePlayer')
   findIfHasReserve(@Param('namePlayer') namePlayer: string) {
     return this.courtReserveService.getAllReservesFor(namePlayer);
+  }
+
+  @Get('my-active')
+  @UseGuards(JwtAuthGuard)
+  findMyActiveReserves(@Req() request: { user: { email: string } }) {
+    return this.courtReserveService.getMyActiveReserves(request.user.email);
+  }
+
+  @Get('blocked-players/preview')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  previewBlockedReservations(@Req() request: { user: { email: string } }) {
+    return this.courtReserveService.previewBlockedReservations(request.user.email);
   }
 
   @Get('history/:namePlayer')

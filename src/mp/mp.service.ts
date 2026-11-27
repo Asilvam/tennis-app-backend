@@ -1,4 +1,4 @@
-import { BadRequestException, GatewayTimeoutException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, GatewayTimeoutException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { CreateMpDto } from './dto/create-mp.dto';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
@@ -6,6 +6,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { CourtReserve } from '../court-reserve/entities/court-reserve.entity';
 import { ReservationSlotService } from '../court-reserve/reservation-slot.service';
+import { ReservationBlockAutomationService } from '../court-reserve/reservation-block-automation.service';
 
 const DEFAULT_PAYMENT_AMOUNTS = {
   MP_NIGHT_AMOUNT: 4_000,
@@ -21,6 +22,7 @@ export class MpService {
     @InjectModel(CourtReserve.name)
     private readonly courtReserveModel: Model<CourtReserve>,
     private readonly reservationSlots: ReservationSlotService,
+    private readonly reservationBlocks?: ReservationBlockAutomationService,
   ) {}
 
   getRates() {
@@ -55,7 +57,7 @@ export class MpService {
 
     const reserve = await this.courtReserveModel
       .findOne({ idCourtReserve: createMpDto.idCourtReserve })
-      .select('idCourtReserve court dateToPlay turn player1 isPaidNight isVisit wasPaid ownerEmail reservationStatus checkoutReady')
+      .select('idCourtReserve court dateToPlay turn player1 player2 player3 player4 player1Id player2Id player3Id player4Id isDouble isPaidNight isVisit wasPaid ownerEmail reservationStatus checkoutReady +membershipBlockCancellation +membershipBlockPaymentReview')
       .lean()
       .exec();
     if (!reserve) {
@@ -65,6 +67,8 @@ export class MpService {
       throw new BadRequestException(`Reserva ${createMpDto.idCourtReserve} ya fue pagada`);
     }
     if (reserve.ownerEmail && !reserve.checkoutReady) throw new BadRequestException('Completa los participantes de la reserva antes de pagar.');
+    if (await this.reservationBlocks?.paymentNeedsReview(reserve))
+      throw new ConflictException('No se puede iniciar este pago. Un jugador no esta habilitado o la reserva requiere revision.');
 
     const amount = this.calculateAmount(Boolean(reserve.isPaidNight), Boolean(reserve.isVisit));
     const slot = await this.reservationSlots.beginCheckout(reserve, ownerEmail?.toLowerCase());

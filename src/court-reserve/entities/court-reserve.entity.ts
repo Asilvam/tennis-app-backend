@@ -34,6 +34,18 @@ export class CourtReserve {
   @Prop({ required: false })
   player4?: string;
 
+  @Prop()
+  player1Id?: string;
+
+  @Prop()
+  player2Id?: string;
+
+  @Prop()
+  player3Id?: string;
+
+  @Prop()
+  player4Id?: string;
+
   @Prop({ required: true })
   dateToPlay: string;
 
@@ -78,6 +90,29 @@ export class CourtReserve {
 
   @Prop({ required: false })
   checkoutReady?: boolean;
+
+  @Prop({
+    type: {
+      _id: false,
+      at: Date,
+      positions: [Number],
+      overduePositions: [Number],
+      paymentReview: Boolean,
+      noticeStatus: { type: String, enum: ['PENDING', 'CLAIMED', 'SENT', 'REVIEW'] },
+    },
+    default: undefined,
+    select: false,
+  })
+  membershipBlockCancellation?: {
+    at: Date;
+    positions: number[];
+    overduePositions: number[];
+    paymentReview: boolean;
+    noticeStatus: 'PENDING' | 'CLAIMED' | 'SENT' | 'REVIEW';
+  };
+
+  @Prop({ select: false })
+  membershipBlockPaymentReview?: boolean;
 
   @Prop({ default: false })
   isDouble: boolean;

@@ -1,4 +1,4 @@
-import { IsBoolean, IsDateString, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsDateString, IsMongoId, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateCourtReserveDto {
   @IsNotEmpty()
@@ -10,8 +10,16 @@ export class CreateCourtReserveDto {
   player1?: string;
 
   @IsOptional()
+  @IsMongoId()
+  player1Id?: string;
+
+  @IsOptional()
   @IsString()
   player2?: string;
+
+  @IsOptional()
+  @IsMongoId()
+  player2Id?: string;
 
   @IsNotEmpty()
   @IsDateString()
@@ -34,8 +42,16 @@ export class CreateCourtReserveDto {
   player3?: string;
 
   @IsOptional()
+  @IsMongoId()
+  player3Id?: string;
+
+  @IsOptional()
   @IsString()
   player4?: string;
+
+  @IsOptional()
+  @IsMongoId()
+  player4Id?: string;
 
   @IsOptional()
   @IsBoolean()

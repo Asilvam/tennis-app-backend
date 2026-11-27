@@ -30,6 +30,10 @@ describe('Reservation cancellation authorization', () => {
       ...overrides,
     };
     const model: any = {
+      find: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnThis(), sort: jest.fn().mockReturnThis(), lean: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue([]),
+      }),
       findOne: jest
         .fn()
         .mockReturnValue({ select: jest.fn().mockReturnThis(), exec: jest.fn().mockResolvedValue(reserve) }),
@@ -37,12 +41,17 @@ describe('Reservation cancellation authorization', () => {
     };
     const register = {
       findOneByEmail: jest.fn().mockResolvedValue({
+        _id: '100000000000000000000001',
         email: 'owner@example.invalid',
         namePlayer: 'Owner Name',
         role: 'user',
         statePlayer: true,
         updatePayment: false,
       }),
+      requireBookingPlayers: jest.fn().mockResolvedValue([
+        { id: '100000000000000000000001', name: 'Owner Name' },
+      ]),
+      assessBookingParticipants: jest.fn().mockResolvedValue([]),
     };
     const audit = { logReserveCancellation: jest.fn().mockResolvedValue(undefined) };
     const slots = { releaseConfirmed: jest.fn().mockResolvedValue(undefined) };
@@ -195,9 +204,47 @@ describe('Reservation cancellation authorization', () => {
       court: 'Cancha 1',
       dateToPlay: '2030-11-06',
       turn: '08:15-10:00',
+      player1: 'Forged',
+      player1Id: '100000000000000000000999',
       ownerEmail: 'forged@example.invalid',
     } as any;
     await f.service.createAuthenticated(dto, 'OWNER@example.invalid');
-    expect(create).toHaveBeenCalledWith(dto, { ownerEmail: 'owner@example.invalid' });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      player1: 'Owner Name', player1Id: '100000000000000000000001',
+    }), { ownerEmail: 'owner@example.invalid' });
+  });
+
+  it('limits the read-only block preview to current administrators and does not cancel anything', async () => {
+    const f = fixture();
+    expect(Reflect.getMetadata(GUARDS_METADATA, CourtReserveController.prototype.previewBlockedReservations))
+      .toContain(JwtAuthGuard);
+    await expect(f.service.previewBlockedReservations('owner@example.invalid')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(f.model.find).not.toHaveBeenCalled();
+    f.register.findOneByEmail.mockResolvedValue({
+      role: 'admin', statePlayer: true, email: 'admin@example.invalid',
+    });
+    const now = new Date('2030-11-05T03:00:00Z');
+    const sameQuery = f.model.find.getMockImplementation()();
+    sameQuery.exec.mockResolvedValue([
+      { ...f.reserve, dateToPlay: '2030-11-04' },
+      { ...f.reserve, player2Id: '100000000000000000000002' },
+    ]);
+    f.register.assessBookingParticipants.mockResolvedValue([
+      { id: '100000000000000000000001', name: f.reserve.player1, canReserve: true },
+      { id: '100000000000000000000002', name: f.reserve.player2, canReserve: false, reason: 'OVERDUE_DUES' },
+    ]);
+    await expect(f.service.previewBlockedReservations('admin@example.invalid', now)).resolves.toMatchObject({
+      mode: 'READ_ONLY', checkedAt: now.toISOString(), scanned: 1,
+      counts: { wouldCancel: 1, keepPaid: 0, review: 0 },
+      items: [{ id: f.reserve.idCourtReserve, action: 'WOULD_CANCEL', blockedPositions: [2] }],
+    });
+    expect(f.register.assessBookingParticipants).toHaveBeenCalledWith([
+      { position: 1, name: f.reserve.player1, id: undefined },
+      { position: 2, name: f.reserve.player2, id: '100000000000000000000002' },
+    ], now);
+    expect(f.model.find).toHaveBeenCalledWith(expect.objectContaining({
+      $or: expect.arrayContaining([{ dateToPlay: { $gte: '2030-11-05' }, state: true }]),
+    }));
+    f.effects();
   });
 });

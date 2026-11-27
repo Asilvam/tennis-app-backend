@@ -26,11 +26,15 @@ import { ReservationSlotService } from './reservation-slot.service';
 import { randomUUID } from 'crypto';
 import { RankingMatchPolicyService } from './ranking-match-policy.service';
 import { ReservationHistoryQueryDto } from './dto/reservation-history-query.dto';
+import { previewParticipants, reservationBlockPreview, upcomingMatch } from './reservation-block-preview.policy';
+import { ReservationBlockAutomationService } from './reservation-block-automation.service';
 
 type AdminReserveActor = {
   email: string;
   role: string;
 };
+
+const bookingPositions = [1, 2, 3, 4] as const;
 
 const normalizeReservationDate = (value: string) => {
   const date = DateTime.fromISO(value, { zone: 'America/Santiago' });
@@ -63,10 +67,14 @@ export class CourtReserveService {
     private readonly paymentCallbackEffectService: PaymentCallbackEffectService,
     private readonly reservationSlots: ReservationSlotService,
     private readonly rankingPolicy?: RankingMatchPolicyService,
+    private readonly reservationBlocks?: ReservationBlockAutomationService,
   ) {}
 
-  playerHasActiveReserve = (player: string, activeReserves: any[]) => {
-    return activeReserves.some((reserve) => reserve.player1 === player || reserve.player2 === player || reserve.player3 === player || reserve.player4 === player);
+  playerHasActiveReserve = (player: string, activeReserves: CourtReserve[], playerId?: string) => {
+    return activeReserves.some((reserve) => bookingPositions.some((position) => {
+      const savedId = reserve[`player${position}Id`];
+      return playerId && savedId ? savedId === playerId : reserve[`player${position}`] === player;
+    }));
   };
 
   playerActiveReserve = (player: string, activeReserves: CourtReserve[]) => {
@@ -107,8 +115,12 @@ export class CourtReserveService {
     for (const reservation of createCourtReserveDtoArray) {
       try {
         if (reservation.isForRanking) {
-          savedReservations.push(await this.create(reservation));
+          savedReservations.push(await this.create(await this.identifyParticipants(reservation)));
           continue;
+        }
+        if (this.isAdminMatch(reservation)) {
+          Object.assign(reservation, await this.identifyParticipants(reservation));
+          this.validateParticipants(reservation);
         }
         reservation.dateToPlay = normalizeReservationDate(reservation.dateToPlay);
         const { dateToPlay, turn, court, blockedMotive } = reservation;
@@ -163,7 +175,12 @@ export class CourtReserveService {
   }
 
   async adminCreate(createCourtReserveDto: CreateCourtReserveDto) {
-    if (createCourtReserveDto.isForRanking) return this.create(createCourtReserveDto);
+    if (createCourtReserveDto.isForRanking)
+      return this.create(await this.identifyParticipants(createCourtReserveDto));
+    if (this.isAdminMatch(createCourtReserveDto)) {
+      createCourtReserveDto = await this.identifyParticipants(createCourtReserveDto);
+      this.validateParticipants(createCourtReserveDto);
+    }
     createCourtReserveDto.dateToPlay = normalizeReservationDate(createCourtReserveDto.dateToPlay);
     const { court, turn, dateToPlay } = createCourtReserveDto;
     const newCourtReserve = new this.courtReserveModel(createCourtReserveDto);
@@ -189,12 +206,14 @@ export class CourtReserveService {
     if (!player?.namePlayer) throw new NotFoundException('No se encontró el jugador de la sesión.');
     const isPaidNight = ['20:15-22:00', '22:15-00:00'].includes(dto.turn);
     if (!isPaidNight && !dto.isVisit) throw new BadRequestException('Este horario no requiere pago.');
-    const reserve = await this.create({
+    const identified = await this.identifyParticipants({
       court: dto.court, dateToPlay: dto.dateToPlay, turn: dto.turn,
       player1: player.namePlayer, player2: dto.player2, player3: dto.player3, player4: dto.player4,
+      player1Id: String(player._id), player2Id: dto.player2Id, player3Id: dto.player3Id, player4Id: dto.player4Id,
       isVisit: Boolean(dto.isVisit), visitName: dto.visitName, isDouble: Boolean(dto.isDouble),
       isForRanking: !dto.isVisit && Boolean(dto.isForRanking), isPaidNight,
-    }, { hold: true, ownerEmail });
+    });
+    const reserve = await this.create(identified, { hold: true, ownerEmail });
     return { ...reserve.toObject(), serverNow: new Date().toISOString() };
   }
 
@@ -206,16 +225,20 @@ export class CourtReserveService {
     const slot = await this.reservationSlots.assertEditable(reservationId, ownerEmail);
     const reserve = await this.courtReserveModel.findOne({ idCourtReserve: reservationId }).exec();
     if (!reserve) throw new NotFoundException('Reserva no encontrada.');
-    const participants = {
-      player1: reserve.player1, player2: dto.player2, player3: dto.player3, player4: dto.player4,
+    const actor = await this.reservationActor(ownerEmail);
+    const participants = await this.identifyParticipants({
+      player1: actor.namePlayer, player2: dto.player2, player3: dto.player3, player4: dto.player4,
+      player1Id: String(actor._id), player2Id: dto.player2Id, player3Id: dto.player3Id, player4Id: dto.player4Id,
       isVisit: Boolean(dto.isVisit), visitName: dto.visitName, isDouble: Boolean(dto.isDouble),
       isForRanking: !dto.isVisit && Boolean(dto.isForRanking),
-    };
+    });
     this.validateParticipants(participants);
     if (!reserve.isPaidNight && !participants.isVisit) throw new BadRequestException('La reserva ya no requiere pago.');
     const active = await this.getAllCourtReserves();
-    for (const player of [participants.player1, participants.player2, participants.player3, participants.player4].filter(Boolean)) {
-      if (this.playerHasActiveReserve(player, active || [])) throw new ConflictException(`El jugador ${player} ya tiene una reserva activa.`);
+    for (const position of bookingPositions) {
+      const player = participants[`player${position}`];
+      if (player && this.playerHasActiveReserve(player, active || [], participants[`player${position}Id`]))
+        throw new ConflictException(`El jugador ${player} ya tiene una reserva activa.`);
     }
     await this.reservationSlots.assertEditable(reservationId, ownerEmail);
     const candidate = { ...(reserve.toObject?.() ?? reserve), ...participants };
@@ -242,7 +265,28 @@ export class CourtReserveService {
 
   async createAuthenticated(dto: CreateCourtReserveDto, email: string) {
     const actor = await this.reservationActor(email);
-    return this.create(dto, { ownerEmail: actor.email.trim().toLowerCase() });
+    const identified = await this.identifyParticipants({
+      ...dto, player1: actor.namePlayer, player1Id: String(actor._id),
+    });
+    return this.create(identified, { ownerEmail: actor.email.trim().toLowerCase() });
+  }
+
+  private isAdminMatch(dto: CreateCourtReserveDto) {
+    return !dto.isBlockedByAdmin && !dto.blockedMotive &&
+      Boolean(dto.isVisit || dto.isDouble || dto.player2 || dto.player2Id);
+  }
+
+  private async identifyParticipants<T extends Partial<CreateCourtReserveDto>>(dto: T): Promise<T> {
+    const requested = bookingPositions.map((position) => ({
+      position, id: dto[`player${position}Id`], name: dto[`player${position}`],
+    })).filter(({ id, name }) => id || name);
+    const selected = await this.registerService.requireBookingPlayers(requested);
+    const result = { ...dto };
+    requested.forEach(({ position }, index) => {
+      result[`player${position}`] = selected[index].name;
+      result[`player${position}Id`] = selected[index].id;
+    });
+    return result;
   }
 
   async create(createCourtReserveDto: CreateCourtReserveDto, options: { hold?: boolean; ownerEmail?: string } = {}) {
@@ -250,11 +294,13 @@ export class CourtReserveService {
       court: createCourtReserveDto.court, dateToPlay: normalizeReservationDate(createCourtReserveDto.dateToPlay), turn: createCourtReserveDto.turn,
       player1: createCourtReserveDto.player1, player2: createCourtReserveDto.player2,
       player3: createCourtReserveDto.player3, player4: createCourtReserveDto.player4,
+      player1Id: createCourtReserveDto.player1Id, player2Id: createCourtReserveDto.player2Id,
+      player3Id: createCourtReserveDto.player3Id, player4Id: createCourtReserveDto.player4Id,
       isVisit: Boolean(createCourtReserveDto.isVisit), visitName: createCourtReserveDto.visitName,
       isDouble: Boolean(createCourtReserveDto.isDouble), isForRanking: Boolean(createCourtReserveDto.isForRanking),
       isPaidNight: ['20:15-22:00', '22:15-00:00'].includes(createCourtReserveDto.turn), wasPaid: false,
     };
-    const { player1, player2, player3, player4, court, turn, dateToPlay, isVisit, isDouble } = createCourtReserveDto;
+    const { player1, court, turn, dateToPlay, isVisit, isDouble } = createCourtReserveDto;
     if (!options.hold) this.validateParticipants(createCourtReserveDto);
     const validateDateTurn = await this.validateDateTurn(dateToPlay, court, turn);
     if (validateDateTurn) {
@@ -264,9 +310,11 @@ export class CourtReserveService {
       }
       const activeReserves = await this.getAllCourtReserves();
       if (activeReserves) {
-        const playersToCheck = isVisit ? [player1] : isDouble ? [player1, player2, player3, player4] : [player1, player2];
-        for (const player of playersToCheck.filter(Boolean)) {
-          if (this.playerHasActiveReserve(player, activeReserves)) throw new ConflictException(`El jugador ${player} ya tiene una reserva activa.`);
+        const positions = isVisit ? [1] as const : isDouble ? bookingPositions : [1, 2] as const;
+        for (const position of positions) {
+          const player = createCourtReserveDto[`player${position}`];
+          if (player && this.playerHasActiveReserve(player, activeReserves, createCourtReserveDto[`player${position}Id`]))
+            throw new ConflictException(`El jugador ${player} ya tiene una reserva activa.`);
         }
       }
       const newCourtReserve = new this.courtReserveModel({ ...createCourtReserveDto, ...(options.hold ? { idCourtReserve: randomUUID() } : {}) });
@@ -285,7 +333,7 @@ export class CourtReserveService {
         throw error;
       }
       try {
-        const playerEmail = await this.findOneEmail(player1);
+        const playerEmail = await this.bookingContact(player1, response.player1Id);
         await this.auditLogService.logReserveCreation(response.toObject(), 'USER', player1, playerEmail?.email);
       } catch (auditErr) {
         this.logger.error('[create] Error logging audit', auditErr);
@@ -452,24 +500,34 @@ export class CourtReserveService {
       idCourtReserve,
       MercadoPagoPaymentStatus.APPROVED,
       async () => {
-        const currentReserve = await this.courtReserveModel.findOne({ idCourtReserve }).exec();
+        const currentReserve = await this.courtReserveModel.findOne({ idCourtReserve })
+          .select('+membershipBlockCancellation +membershipBlockPaymentReview').exec();
         if (!currentReserve) {
           throw new NotFoundException(`Reserve with idCourtReserve ${idCourtReserve} not found`);
         }
         if (currentReserve.wasPaid && currentReserve.paymentIdempotencyKey && currentReserve.paymentIdempotencyKey !== idempotencyKey) {
           throw new ConflictException(`Reserve ${idCourtReserve} was already paid by another payment`);
         }
+        if (currentReserve.membershipBlockCancellation) return currentReserve;
 
         const confirmPayment = async (session?: ClientSession) => {
+          let pending = currentReserve;
           if (session) {
-            const fresh = await this.courtReserveModel.findOne({ idCourtReserve }).session(session).exec();
+            const fresh = await this.courtReserveModel.findOne({ idCourtReserve })
+              .select('+membershipBlockCancellation +membershipBlockPaymentReview').session(session).exec();
             if (!fresh) throw new NotFoundException('Reserva no encontrada.');
             if (fresh.wasPaid && fresh.paymentIdempotencyKey && fresh.paymentIdempotencyKey !== idempotencyKey) throw new ConflictException('La reserva ya fue pagada por otro pago.');
+            pending = fresh;
           }
-          const confirmed = await this.reservationSlots.confirm(currentReserve, session);
+          if (pending.membershipBlockCancellation ||
+              pending.wasPaid && pending.paymentIdempotencyKey === idempotencyKey) return pending;
+          const needsReview = !pending.state && (pending.membershipBlockPaymentReview ||
+            await this.reservationBlocks?.paymentNeedsReview(pending, new Date(), session));
+          if (needsReview) await this.reservationSlots.markReview(idCourtReserve, session);
+          const confirmed = needsReview ? false : await this.reservationSlots.confirm(pending, session);
           const query = this.courtReserveModel.findOneAndUpdate(
             { idCourtReserve },
-            { $set: { state: confirmed, wasPaid: true, reservationStatus: confirmed ? 'CONFIRMED' : 'PAYMENT_REVIEW_REQUIRED', paymentStatus: MercadoPagoPaymentStatus.APPROVED, paymentIdempotencyKey: idempotencyKey, paidAt: currentReserve.paidAt || new Date() } },
+            { $set: { state: confirmed, wasPaid: true, reservationStatus: confirmed ? 'CONFIRMED' : 'PAYMENT_REVIEW_REQUIRED', paymentStatus: MercadoPagoPaymentStatus.APPROVED, paymentIdempotencyKey: idempotencyKey, paidAt: pending.paidAt || new Date(), ...(needsReview ? { membershipBlockPaymentReview: true } : {}) } },
             { new: true },
           );
           if (session) query.session(session);
@@ -477,6 +535,8 @@ export class CourtReserveService {
         };
         if (currentReserve.wasPaid && currentReserve.paymentIdempotencyKey === idempotencyKey) return currentReserve;
         try {
+          if (!currentReserve.isForRanking && this.reservationBlocks?.enabled())
+            return await this.courtReserveModel.db.transaction((session) => confirmPayment(session));
           return await this.withRankingBookingPolicy(currentReserve, idCourtReserve, confirmPayment);
         } catch (error) {
           const response = error instanceof ConflictException ? error.getResponse() : null;
@@ -518,11 +578,12 @@ export class CourtReserveService {
       paymentStatus,
       async () => {
         const reserve = await this.getCourtReserveById(idCourtReserve);
-        if (reserve.reservationStatus === 'PAYMENT_REVIEW_REQUIRED') return { skipped: 'PAYMENT_REVIEW_REQUIRED' };
+        if (reserve.membershipBlockCancellation || reserve.reservationStatus === 'PAYMENT_REVIEW_REQUIRED')
+          return { skipped: 'PAYMENT_REVIEW_REQUIRED' };
         if (paymentStatus === MercadoPagoPaymentStatus.APPROVED && !reserve.wasPaid) {
           throw new ConflictException('El pago requiere verificar la reserva antes de enviar una confirmación.');
         }
-        const email = await this.findOneEmail(reserve.player1);
+        const email = await this.bookingContact(reserve.player1, reserve.player1Id);
         if (!email) {
           throw new NotFoundException(`[sendEmailConfirmation] Email for player ${reserve.player1} not found`);
         }
@@ -841,7 +902,64 @@ export class CourtReserveService {
     }
   }
 
-  async getAllReservesFor(namePlayer: string): Promise<CourtReserve[] | null> {
+  async getMyActiveReserves(email: string) {
+    const actor = await this.reservationActor(email);
+    return this.getAllReservesFor(actor.namePlayer, String(actor._id));
+  }
+
+  async previewBlockedReservations(email: string, now = new Date()) {
+    const actor = await this.reservationActor(email);
+    if (actor.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
+    const today = DateTime.fromJSDate(now, { zone: 'America/Santiago' }).toISODate();
+    const candidates = await this.courtReserveModel.find({
+      isBlockedByAdmin: { $ne: true },
+      $or: [
+        { dateToPlay: { $gte: today }, state: true },
+        { state: false, membershipBlockPaymentReview: true, reservationStatus: { $in: ['PENDING_PAYMENT', 'PAYMENT_REVIEW_REQUIRED'] } },
+        { state: false, 'membershipBlockCancellation.paymentReview': true },
+        { state: false, 'membershipBlockCancellation.noticeStatus': { $in: ['REVIEW', 'CLAIMED'] } },
+      ],
+    }).select(
+      'idCourtReserve dateToPlay turn court player1 player2 player3 player4 player1Id player2Id player3Id player4Id ' +
+      'isVisit isDouble state isBlockedByAdmin blockedMotive isPaidNight wasPaid paymentStatus paymentIdempotencyKey paidAt reservationStatus ownerEmail ' +
+      '+membershipBlockCancellation +membershipBlockPaymentReview',
+    ).sort({ dateToPlay: 1, turn: 1, court: 1 }).lean().exec();
+    const upcoming = candidates.filter((reserve) => upcomingMatch(reserve, now) !== false);
+    const groups = upcoming.map(previewParticipants);
+    const assessments = await this.registerService.assessBookingParticipants(groups.flat(), now);
+    let offset = 0;
+    const planned = upcoming.map((reserve, index) => {
+      const next = offset + groups[index].length;
+      const result = reservationBlockPreview(reserve, assessments.slice(offset, next), now);
+      offset = next;
+      return result;
+    }).filter((item) => item !== null);
+    const needsReview = candidates.filter((reserve) => !reserve.state).map((reserve) => {
+      const closed = reserve.membershipBlockCancellation;
+      return {
+        id: reserve.idCourtReserve, date: reserve.dateToPlay, turn: reserve.turn, court: reserve.court,
+        players: previewParticipants(reserve).map(({ position, name }) => ({ position, name: name || null })),
+        action: 'REVIEW',
+        reason: closed?.paymentReview ? 'CANCELLED_PAID' : closed ? 'CANCEL_NOTICE_REVIEW' : 'PAYMENT_AFTER_BLOCK',
+        blockedPositions: closed?.positions || [],
+        paymentReview: Boolean(closed?.paymentReview || reserve.membershipBlockPaymentReview),
+      };
+    });
+    const items = [...planned, ...needsReview];
+    return {
+      mode: 'READ_ONLY',
+      checkedAt: now.toISOString(),
+      scanned: upcoming.length,
+      counts: {
+        wouldCancel: items.filter((item) => item.action === 'WOULD_CANCEL').length,
+        keepPaid: items.filter((item) => item.action === 'KEEP_PAID').length,
+        review: items.filter((item) => item.action === 'REVIEW').length,
+      },
+      items,
+    };
+  }
+
+  async getAllReservesFor(namePlayer: string, playerId?: string): Promise<CourtReserve[] | null> {
     const timezone = 'America/Santiago'; // Chile timezone
     const currentTime = DateTime.now().setZone(timezone); // Current time in the specified timezone
     const today = currentTime.startOf('day');
@@ -850,7 +968,13 @@ export class CourtReserveService {
         .find({
           dateToPlay: { $gte: today.toISODate() },
           state: true,
-          $or: [{ player1: namePlayer }, { player2: namePlayer }, { player3: namePlayer }, { player4: namePlayer }],
+          $or: bookingPositions.flatMap((position) => {
+            const name = `player${position}`;
+            const id = `${name}Id`;
+            return playerId
+              ? [{ [id]: playerId }, { [id]: { $exists: false }, [name]: namePlayer }]
+              : [{ [name]: namePlayer }];
+          }),
         })
         .select('dateToPlay court turn')
         .sort({
@@ -917,6 +1041,10 @@ export class CourtReserveService {
     return await this.registerService.findOneEmail(player);
   }
 
+  private bookingContact(player?: string, id?: string) {
+    return id ? this.registerService.findBookingPlayerContact(id) : player ? this.findOneEmail(player) : null;
+  }
+
   async sendEmailReserve(courtReserve: CourtReserve) {
     const getEmailData = (email: { email: string }, courtReserve: CourtReserve) => {
       // --- Formateo de datos para el correo ---
@@ -940,22 +1068,17 @@ export class CourtReserveService {
       };
     };
 
-    const sendEmailIfNeeded = async (player: string | null) => {
-      if (player) {
-        const email = await this.findOneEmail(player);
-        if (email) {
-          await this.emailService.sendEmail(getEmailData(email, courtReserve));
-        }
-      }
+    const sendEmailIfNeeded = async (position: typeof bookingPositions[number]) => {
+      const email = await this.bookingContact(courtReserve[`player${position}`], courtReserve[`player${position}Id`]);
+      if (email?.email) await this.emailService.sendEmail(getEmailData(email, courtReserve));
     };
-    const email1 = await this.findOneEmail(courtReserve.player1);
-    await this.emailService.sendEmail(getEmailData(email1, courtReserve));
+    await sendEmailIfNeeded(1);
     if (!courtReserve.isVisit) {
-      await sendEmailIfNeeded(courtReserve.player2);
+      await sendEmailIfNeeded(2);
     }
     if (courtReserve.isDouble) {
-      await sendEmailIfNeeded(courtReserve.player3);
-      await sendEmailIfNeeded(courtReserve.player4);
+      await sendEmailIfNeeded(3);
+      await sendEmailIfNeeded(4);
     }
     if (courtReserve.isVisit || courtReserve.isPaidNight) {
       const notificationEmail = 'clubquinterotenis@gmail.com'; // Reemplaza esto con el email deseado
@@ -964,7 +1087,7 @@ export class CourtReserveService {
   }
 
   private async getCourtReserveById(idCourtReserve: string): Promise<CourtReserve> {
-    const reserve = await this.courtReserveModel.findOne({ idCourtReserve }).select('dateToPlay court turn player1 player2 player3 player4 visitName isVisit isDouble isBlockedByAdmin wasPaid reservationStatus ownerEmail state blockedMotive').exec();
+    const reserve = await this.courtReserveModel.findOne({ idCourtReserve }).select('dateToPlay court turn player1 player2 player3 player4 player1Id player2Id player3Id player4Id visitName isVisit isDouble isBlockedByAdmin wasPaid reservationStatus ownerEmail state blockedMotive +membershipBlockCancellation').exec();
 
     if (!reserve) {
       throw new NotFoundException(`Reserva ${idCourtReserve} no encontrada`);
@@ -991,13 +1114,13 @@ export class CourtReserveService {
       }),
     });
 
-    const notifyPlayer = async (playerName: string | null) => {
+    const notifyPlayer = async (playerName?: string, playerId?: string) => {
       if (!playerName) return;
       try {
         if (playerName === 'clubquinterotenis@gmail.com') {
           await this.emailService.sendEmail(buildCancellationEmail(playerName));
         } else {
-          const emailData = await this.findOneEmail(playerName);
+          const emailData = await this.bookingContact(playerName, playerId);
           if (emailData?.email) {
             await this.emailService.sendEmail(buildCancellationEmail(emailData.email));
           }
@@ -1007,13 +1130,12 @@ export class CourtReserveService {
       }
     };
 
-    const players = [courtReserve.player1];
-    if (!courtReserve.isVisit) players.push(courtReserve.player2);
-    if (courtReserve.isDouble) players.push(courtReserve.player3, courtReserve.player4);
-    if (courtReserve.isVisit || courtReserve.isPaidNight) {
-      players.push('clubquinterotenis@gmail.com');
-    }
-
-    await Promise.allSettled(players.map(notifyPlayer));
+    const positions = courtReserve.isVisit ? [1] as const : courtReserve.isDouble ? bookingPositions : [1, 2] as const;
+    const notifications = positions.map((position) => notifyPlayer(
+      courtReserve[`player${position}`], courtReserve[`player${position}Id`],
+    ));
+    if (courtReserve.isVisit || courtReserve.isPaidNight)
+      notifications.push(notifyPlayer('clubquinterotenis@gmail.com'));
+    await Promise.allSettled(notifications);
   }
 }

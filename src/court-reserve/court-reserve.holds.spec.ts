@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { CourtReserveService } from './court-reserve.service';
 
 describe('Reservation hold integration', () => {
@@ -16,7 +16,14 @@ describe('Reservation hold integration', () => {
     model.findOne = jest.fn().mockReturnValue({ select: jest.fn().mockReturnThis(), exec: jest.fn().mockResolvedValue(null) });
     model.findOneAndUpdate = jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue({}) });
     const register = {
-      findOneByEmail: jest.fn().mockResolvedValue({ namePlayer: 'Authenticated Player' }),
+      findOneByEmail: jest.fn().mockResolvedValue({
+        _id: '100000000000000000000001', namePlayer: 'Authenticated Player', statePlayer: true,
+      }),
+      requireBookingPlayers: jest.fn(async (requested) => requested.map(({ position, id, name }) => ({
+        id: id || `10000000000000000000000${position}`,
+        name,
+      }))),
+      findBookingPlayerContact: jest.fn().mockResolvedValue({ email: 'owner@test.cl' }),
       findOneEmail: jest.fn().mockResolvedValue({ email: 'owner@test.cl' }),
     };
     const email = { sendEmail: jest.fn() };
@@ -38,7 +45,7 @@ describe('Reservation hold integration', () => {
     const { service, saved, email, register } = fixture();
     const result = await service.createHold({ ...dto, player1: 'Forged', wasPaid: true, isPaidNight: false }, 'OWNER@test.cl');
     expect(register.findOneByEmail).toHaveBeenCalledWith('owner@test.cl');
-    expect(result).toMatchObject({ idCourtReserve: 'hold-1', player1: 'Authenticated Player', ownerEmail: 'owner@test.cl', isPaidNight: true, wasPaid: false, checkoutReady: false, reservationStatus: 'PENDING_PAYMENT' });
+    expect(result).toMatchObject({ idCourtReserve: 'hold-1', player1: 'Authenticated Player', player1Id: '100000000000000000000001', ownerEmail: 'owner@test.cl', isPaidNight: true, wasPaid: false, checkoutReady: false, reservationStatus: 'PENDING_PAYMENT' });
     expect(saved().holdExpiresAt).toBeInstanceOf(Date);
     expect(result.serverNow).toEqual(expect.any(String));
     expect(email.sendEmail).not.toHaveBeenCalled();
@@ -64,7 +71,7 @@ describe('Reservation hold integration', () => {
     expect(slots.assertEditable).toHaveBeenCalledWith('hold-1', 'owner@test.cl');
     expect(model.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ idCourtReserve: 'hold-1', checkoutReady: false, wasPaid: false }),
-      expect.objectContaining({ $set: expect.objectContaining({ player1: 'Authenticated Player', player2: 'Opponent', checkoutReady: true }) }),
+      expect.objectContaining({ $set: expect.objectContaining({ player1: 'Authenticated Player', player2: 'Opponent', player2Id: '100000000000000000000002', checkoutReady: true }) }),
       { new: true },
     );
   });
@@ -73,6 +80,19 @@ describe('Reservation hold integration', () => {
     const { service, model } = fixture();
     model.findOne.mockReturnValue({ exec: jest.fn().mockResolvedValue({ player1: 'Player', isPaidNight: true }) });
     await expect(service.prepareHold('hold-1', dto, 'owner@test.cl')).rejects.toBeInstanceOf(BadRequestException);
+    expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('does not prepare doubles when the fourth player is blocked', async () => {
+    const { service, model, register } = fixture();
+    model.findOne.mockReturnValue({ exec: jest.fn().mockResolvedValue({ isPaidNight: true }) });
+    register.requireBookingPlayers.mockRejectedValueOnce(new ForbiddenException('Jugador 4 bloqueado'));
+    await expect(service.prepareHold('hold-1', {
+      ...dto, isDouble: true, player2Id: '100000000000000000000002',
+      player3Id: '100000000000000000000003', player4Id: '100000000000000000000004',
+    }, 'owner@test.cl')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(register.requireBookingPlayers.mock.calls[0][0].map(({ position }) => position))
+      .toEqual([1, 2, 3, 4]);
     expect(model.findOneAndUpdate).not.toHaveBeenCalled();
   });
 

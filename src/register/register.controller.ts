@@ -96,6 +96,12 @@ export class RegisterController {
     return this.registerService.findAllNamePlayers();
   }
 
+  @Get('booking-players')
+  @UseGuards(JwtAuthGuard)
+  bookingPlayers(@Req() request: { user: { email: string } }) {
+    return this.registerService.bookingPlayers(request.user.email);
+  }
+
   @Patch('admin/:email')
   @UseGuards(JwtAuthGuard, AdminGuard)
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))

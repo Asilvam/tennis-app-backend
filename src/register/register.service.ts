@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
-import { Model, Types } from 'mongoose';
+import { ClientSession, Model, Types } from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
 import * as bcrypt from 'bcryptjs';
 import { Register } from './entities/register.entity';
@@ -11,6 +11,8 @@ import { AdminUpdateRegisterDto } from './dto/admin-update-register.dto';
 import { TipoSocio } from './enums/tipo-socio.enum';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { BillingDueAdjustmentService } from '../membership-billing/billing-due-adjustment.service';
+import { BillingPortalService } from '../membership-billing/billing-portal.service';
+import { ReservationBlockDispatcher } from './reservation-block-dispatcher';
 
 interface PlayerData {
   email: string;
@@ -29,6 +31,8 @@ export class RegisterService {
     private readonly emailService: EmailService,
     private readonly playerCategoryPointsService: PlayerCategoryPointsService,
     private readonly billingAdjustment?: BillingDueAdjustmentService,
+    private readonly billingPortal?: BillingPortalService,
+    private readonly reservationBlocks?: ReservationBlockDispatcher,
   ) {}
 
   async hashPassword(password: string): Promise<string> {
@@ -72,6 +76,7 @@ export class RegisterService {
       }
       // Cambiamos el valor a false para bloquear
       await this.registerModel.updateOne({ email }, { updatePayment: false });
+      await this.reservationBlocks?.paymentBlocked(email);
       this.logger.log(`Jugador con email ${email} bloqueado (updatePayment: false).`);
       return {
         success: true,
@@ -205,6 +210,22 @@ export class RegisterService {
     return registers.map((register) => register.namePlayer);
   }
 
+  bookingPlayers(email: string) {
+    return this.billingPortal.bookingPlayers(email);
+  }
+
+  requireBookingPlayers(requested: { id?: string; name?: string; position: number }[]) {
+    return this.billingPortal.requireBookingPlayers(requested);
+  }
+
+  assessBookingParticipants(requested: { id?: string; name?: string }[], now: Date, session?: ClientSession) {
+    return this.billingPortal.assessBookingParticipants(requested, now, session);
+  }
+
+  findBookingPlayerContact(id: string) {
+    return this.registerModel.findById(id).select('email').lean().exec();
+  }
+
   async validatePlayerEmail(email: string): Promise<Register | undefined> {
     const register: Register | undefined = await this.registerModel.findOne({ email: email.toLowerCase() }).select('namePlayer email pwd role statePlayer updatePayment').exec();
     return register;
@@ -263,11 +284,15 @@ export class RegisterService {
     const normalizedEmail = email.trim();
     const changesMembership = Object.prototype.hasOwnProperty.call(dto, 'partnerType') || Object.prototype.hasOwnProperty.call(dto, 'titularId');
     const changesState = Object.prototype.hasOwnProperty.call(dto, 'statePlayer');
-    if (!changesMembership && !changesState) return this.updateByEmail(normalizedEmail, dto as UpdateRegisterDto);
+    if (!changesMembership && !changesState) {
+      const updated = await this.updateByEmail(normalizedEmail, dto as UpdateRegisterDto);
+      if (dto.updatePayment === false) await this.reservationBlocks?.paymentBlocked(normalizedEmail);
+      return updated;
+    }
 
     // Both the assignment and titular type changes touch the titular document.
     // Transactions therefore prevent a simultaneous assignment/demotion race.
-    return this.registerModel.db.transaction(async session => {
+    const result = await this.registerModel.db.transaction(async session => {
       const current = await this.registerModel.findOne({ email: normalizedEmail }).select('+billingClosure').session(session).lean().exec();
       if (!current) throw new NotFoundException('Socio no encontrado.');
       if (dto.statePlayer === true && current.billingClosure)
@@ -305,5 +330,7 @@ export class RegisterService {
       await this.billingAdjustment?.repriceOpenDues(updated, actorEmail, session);
       return updated;
     }, { readPreference: 'primary' });
+    if (dto.updatePayment === false) await this.reservationBlocks?.paymentBlocked(normalizedEmail);
+    return result;
   }
 }

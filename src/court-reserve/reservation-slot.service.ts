@@ -202,6 +202,22 @@ export class ReservationSlotService implements OnModuleInit, OnModuleDestroy {
     await this.slots.updateOne({ reservationId, status: 'CONFIRMED' }, { $set: { status: 'RELEASED' } }).exec();
   }
 
+  async releaseForMembershipBlock(reservationId: string, session: ClientSession) {
+    const slot = await this.slots.findOne({ reservationId }).session(session).lean().exec();
+    if (!slot) return true; // Legacy reservations need only the reservation record closed.
+    if (slot.status !== 'CONFIRMED') return false;
+    const change = await this.slots.updateOne(
+      { _id: slot._id, reservationId, status: 'CONFIRMED' },
+      { $set: { status: 'RELEASED' } },
+      { session },
+    ).exec();
+    return change.modifiedCount === 1;
+  }
+
+  async checkoutPending(reservationId: string, session: ClientSession) {
+    return Boolean(await this.slots.exists({ reservationId, status: 'CHECKOUT' }).session(session));
+  }
+
   async pendingForDate(dateToPlay: string) {
     return this.slots.find({ dateToPlay, $or: [
       { status: 'HELD', expiresAt: { $gt: new Date() } },

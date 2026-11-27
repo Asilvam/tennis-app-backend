@@ -9,6 +9,7 @@ import { EmailService } from '../email/email.service';
 import { PlayerCategoryPointsModule } from '../player-category-points/player-category-points.module';
 import { PasswordRecoveryService } from './password-recovery.service';
 import { MembershipBillingModule } from '../membership-billing/membership-billing.module';
+import { ReservationBlockDispatcher } from './reservation-block-dispatcher';
 
 @Module({
   imports: [
@@ -19,7 +20,7 @@ import { MembershipBillingModule } from '../membership-billing/membership-billin
     PlayerCategoryPointsModule, // ✅ NUEVO: Importar para usar PlayerCategoryPointsService
   ],
   controllers: [RegisterController],
-  providers: [RegisterService, EmailService, PasswordRecoveryService],
-  exports: [RegisterService, MongooseModule],
+  providers: [RegisterService, EmailService, PasswordRecoveryService, ReservationBlockDispatcher],
+  exports: [RegisterService, MongooseModule, ReservationBlockDispatcher],
 })
 export class RegisterModule {}

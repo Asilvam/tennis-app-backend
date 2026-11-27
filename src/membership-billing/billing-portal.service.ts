@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -6,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { ClientSession, Model } from 'mongoose';
 import { Register } from '../register/entities/register.entity';
 import { MembershipBillingConfig } from './entities/membership-billing-config.entity';
 import { MembershipDue } from './entities/membership-due.entity';
@@ -19,8 +20,11 @@ import {
   monthAt,
   reservationPermissions,
 } from './billing.policy';
-import { BILLING_CONFIG_KEY } from './billing.types';
+import { BILLING_CONFIG_KEY, BillingMember } from './billing.types';
 import { MembershipMpService } from './billing-mp.service';
+
+const bookingMemberFields =
+  '_id namePlayer role statePlayer updatePayment partnerType titularId billingStartPeriod +billingPeriods';
 
 @Injectable()
 export class BillingPortalService {
@@ -90,6 +94,85 @@ export class BillingPortalService {
       role: actor.role,
       memberId: String(actor._id),
     };
+  }
+
+  private async bookingPermissions(people: BillingMember[], now = this.clock(), session?: ClientSession) {
+    if (!people.length) return new Map<string, ReturnType<typeof reservationPermissions>>();
+    const config = this.enabled()
+      ? await this.configs.findOne({ key: BILLING_CONFIG_KEY }).session(session || null).lean()
+      : null;
+    if (this.enabled()) assertConfiguration(config);
+    if (session && !config?.autoBlockEnabled)
+      await this.members.updateMany(
+        { _id: { $in: people.map((person) => person._id) } }, { $inc: { __v: 1 } }, { session },
+      ).exec();
+    const household = config?.autoBlockEnabled
+      ? await this.core.assessBookingHouseholds(people, config, now, session)
+      : new Map();
+    return new Map(people.map((person) => {
+      const id = String(person._id);
+      return [id, reservationPermissions(
+        person, household.get(id), config?.autoBlockEnabled && !person.billingStartPeriod,
+      )];
+    }));
+  }
+
+  async bookingPlayers(email: string) {
+    const actor = await this.actor(email);
+    const candidates = await this.members.find({ statePlayer: true, _id: { $ne: actor._id } })
+      .select(bookingMemberFields)
+      .sort({ namePlayer: 1, _id: 1 }).lean().exec();
+    const permissions = await this.bookingPermissions(candidates);
+    return candidates.filter((person) => permissions.get(String(person._id))?.canReserve)
+      .map((person) => ({ id: String(person._id), name: person.namePlayer }));
+  }
+
+  async assessBookingParticipants(
+    requested: { id?: string; name?: string }[], now = this.clock(), session?: ClientSession,
+  ) {
+    if (!requested.length) return [];
+    const ids = [...new Set(requested.map((person) => person.id)
+      .filter((id) => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id)))];
+    const legacyNames = [...new Set(requested.filter((person) => !person.id && person.name)
+      .map((person) => person.name))];
+    const candidates = await this.members.find({
+      $or: [{ _id: { $in: ids } }, { namePlayer: { $in: legacyNames } }],
+    }).select(bookingMemberFields).session(session || null)
+      .lean().exec();
+    const byId = new Map<string, BillingMember>();
+    const byName = new Map<string, BillingMember | null>();
+    for (const person of candidates) {
+      byId.set(String(person._id), person);
+      byName.set(person.namePlayer, byName.has(person.namePlayer) ? null : person);
+    }
+    const selected = requested.map(({ id, name }) => id
+      ? typeof id === 'string' && byId.get(id.toLowerCase())
+      : byName.get(name));
+    const unique = new Map<string, BillingMember>();
+    for (const person of selected) if (person) unique.set(String(person._id), person);
+    const permissions = await this.bookingPermissions([...unique.values()], now, session);
+    return selected.map((person) => person ? {
+      id: String(person._id), name: person.namePlayer, ...permissions.get(String(person._id)),
+    } : null);
+  }
+
+  async requireBookingPlayers(requested: { id?: string; name?: string; position: number }[]) {
+    requested.filter((person) => person.id).forEach((person) => assertMemberId(person.id));
+    const selected = (await this.assessBookingParticipants(requested)).map((person, index) => {
+      if (!person)
+        throw new BadRequestException(`Selecciona nuevamente al Jugador ${requested[index].position} de la lista.`);
+      return person;
+    });
+    if (new Set(selected.map((person) => person.id)).size !== selected.length)
+      throw new BadRequestException('Los jugadores de la reserva deben ser distintos.');
+    return selected.map((person, index) => {
+      if (!person.canReserve)
+        throw new ForbiddenException({
+          code: 'PARTICIPANT_RESERVATION_BLOCKED',
+          message: `El Jugador ${requested[index].position} no esta habilitado para esta reserva.`,
+        });
+      return { id: person.id, name: person.name };
+    });
   }
 
   async home(email: string, throughPeriod?: string) {

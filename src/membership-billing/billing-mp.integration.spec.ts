@@ -608,6 +608,33 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         expect((await call('/court-reserve', {})).status).toBe(403);
       });
 
+      it('uses effective blocks and IDs in the booking roster without exposing emails or guessing names', async () => {
+        await enableBlock();
+        now = new Date('2026-11-06T03:00:00Z');
+        const sameName = (await members.findById(carga)).namePlayer;
+        const namesake = await members.create({
+          namePlayer: sameName, email: 'namesake@example.invalid', pwd: 'fixture-only',
+          cellular: 'fixture-namesake', statePlayer: true, partnerType: 'Titular',
+          billingStartPeriod: '2026-11', updatePayment: true,
+        });
+        const distinct = { id: String(namesake._id), name: sameName };
+        expect(await portal.bookingPlayers('admin@example.invalid')).toEqual([distinct]);
+        await expect(portal.requireBookingPlayers([{ name: sameName, position: 2 }]))
+          .rejects.toMatchObject({ status: 400 });
+        await expect(portal.requireBookingPlayers([{ id: carga, position: 4 }]))
+          .rejects.toMatchObject({
+            status: 403, response: { code: 'PARTICIPANT_RESERVATION_BLOCKED' },
+          });
+        await expect(portal.requireBookingPlayers([{ id: distinct.id, name: 'Forged', position: 2 }]))
+          .resolves.toEqual([distinct]);
+        await bankPayment(dueIds, 230, 'roster-family-paid');
+        expect(await portal.bookingPlayers('admin@example.invalid')).toEqual(expect.arrayContaining([
+          { id: carga, name: sameName }, distinct,
+        ]));
+        await members.updateOne({ _id: namesake._id }, { $set: { updatePayment: false } });
+        expect(await portal.bookingPlayers('admin@example.invalid')).not.toContainEqual(distinct);
+      });
+
       it('requires all issued October and November dues on November 1', async () => {
         now = new Date('2026-11-01T03:00:00Z');
         const admin = await members.findOne({ email: 'admin@example.invalid' });

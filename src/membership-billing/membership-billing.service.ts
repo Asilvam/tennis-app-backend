@@ -349,7 +349,7 @@ export class MembershipBillingService {
     let titular = actor;
 
     if (actor.partnerType !== 'Titular' && actor.titularId) {
-      const linkedTitular = await this.members.findById(actor.titularId).lean().exec();
+      const linkedTitular = await this.members.findById(actor.titularId).select('+billingPeriods').lean().exec();
       if (linkedTitular?.partnerType === 'Titular') titular = linkedTitular as BillingMember;
     }
 
@@ -359,6 +359,7 @@ export class MembershipBillingService {
             titular,
             ...((await this.members
               .find({ titularId: titular._id })
+              .select('+billingPeriods')
               .lean()
               .exec()) as BillingMember[]),
           ]
@@ -368,6 +369,58 @@ export class MembershipBillingService {
       .find({ beneficiaryId: { $in: householdIds } })
       .lean()
       .exec()) as BillingDue[];
+    return this.evaluateHouseholdAccess(actor, household, dues, config, now);
+  }
+
+  async assessBookingHouseholds(actors: BillingMember[], config: BillingConfiguration, now: Date, session?: ClientSession) {
+    if (!actors.length) return new Map<string, ReturnType<MembershipBillingService['evaluateHouseholdAccess']>>();
+    const holderId = (person: BillingMember) => String(
+      person.partnerType === 'Titular' ? person._id : person.titularId || person._id,
+    );
+    const holderIds = [...new Set(actors.map(holderId))];
+    const related = (await this.members.find({
+      $or: [{ _id: { $in: holderIds } }, { titularId: { $in: holderIds } }],
+    }).select('_id role statePlayer partnerType titularId billingStartPeriod +billingPeriods')
+      .session(session || null).lean().exec()) as BillingMember[];
+    const people = new Map([...actors, ...related].map((person) => [String(person._id), person]));
+    // Share the member locks used by payment and membership edits before cancelling a reservation.
+    if (session)
+      await this.members.updateMany(
+        { _id: { $in: [...people.keys()] } }, { $inc: { __v: 1 } }, { session },
+      ).exec();
+    const groups = new Map<string, BillingMember[]>();
+    for (const person of people.values()) {
+      const root = holderId(person);
+      const group = groups.get(root) || [];
+      group.push(person);
+      groups.set(root, group);
+    }
+    const dues = (await this.dues.find({ beneficiaryId: { $in: [...people.keys()] } })
+      .session(session || null).lean().exec()) as BillingDue[];
+    const duesByHolder = new Map<string, BillingDue[]>();
+    for (const row of dues) {
+      const root = holderId(people.get(String(row.beneficiaryId))!);
+      const group = duesByHolder.get(root) || [];
+      group.push(row);
+      duesByHolder.set(root, group);
+    }
+    return new Map(actors.map((actor) => {
+      const root = holderId(actor);
+      const validHolder = people.get(root)?.partnerType === 'Titular';
+      return [String(actor._id), this.evaluateHouseholdAccess(
+        actor,
+        validHolder ? groups.get(root)! : [actor],
+        duesByHolder.get(root) || [],
+        config,
+        now,
+      )];
+    }));
+  }
+
+  private evaluateHouseholdAccess(
+    actor: BillingMember, household: BillingMember[], dues: BillingDue[],
+    config: BillingConfiguration, now: Date,
+  ) {
     const assessments = household.map((person) =>
       financialAccess(
         person,
@@ -378,7 +431,9 @@ export class MembershipBillingService {
     );
     const own =
       assessments[household.findIndex((person) => String(person._id) === String(actor._id))];
-    const householdHasOverdueDues = assessments.some((assessment) => assessment.hasOverdueDues);
+    const householdHasOverdueDues = assessments.some(
+      (assessment) => assessment.accountActive && assessment.hasOverdueDues,
+    );
     const householdBillingReviewRequired = assessments.some(
       (assessment) => assessment.billingReviewRequired,
     );

@@ -13,6 +13,7 @@ import { InternalApiKeyGuard } from '../auth/guards/internal-api-key.guard';
 import { ReservationSlot, ReservationSlotSchema } from './entities/reservation-slot.entity';
 import { ReservationSlotService } from './reservation-slot.service';
 import { RankingMatchPolicyService } from './ranking-match-policy.service';
+import { ReservationBlockAutomationService } from './reservation-block-automation.service';
 
 @Module({
   imports: [
@@ -32,8 +33,9 @@ import { RankingMatchPolicyService } from './ranking-match-policy.service';
     InternalApiKeyGuard,
     ReservationSlotService,
     RankingMatchPolicyService,
+    ReservationBlockAutomationService,
   ],
   controllers: [CourtReserveController],
-  exports: [CourtReserveService, MongooseModule, ReservationSlotService, RankingMatchPolicyService],
+  exports: [CourtReserveService, MongooseModule, ReservationSlotService, RankingMatchPolicyService, ReservationBlockAutomationService],
 })
 export class CourtReserveModule {}
