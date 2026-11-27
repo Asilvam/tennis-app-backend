@@ -218,14 +218,14 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       now = new Date('2027-01-06T03:00:00Z');
     };
     const manual = async (period: string, date: string, id = own) => {
-      const row = await dues.findOne({ beneficiaryId: id, period });
+      const rows = await dues.find({ beneficiaryId: id, period: { $lte: period }, status: 'OPEN' });
       return admin.registerBankPayment(
         'admin@example.invalid',
         {
           method: 'CASH',
           payerName: 'Fixture',
-          amount: row.amount,
-          dueIds: [String(row._id)],
+          amount: rows.reduce((total, row) => total + row.amount, 0),
+          dueIds: rows.map((row) => String(row._id)),
           verified: true,
           receivedDate: date,
         },
@@ -553,20 +553,24 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         const original = await dues.findOne({ beneficiaryId: own }).lean();
         now = new Date('2026-11-01T03:00:00Z');
         const preview = await call(`members/${own}/dues/preview`, { throughPeriod: '2026-11' });
-        const [response] = await Promise.all([
+        const [response, generation, payment] = await Promise.allSettled([
           call(`members/${own}/dues`, { throughPeriod: '2026-11', approvalHash: preview.body.approvalHash }),
           lifecycle.processMember(own),
           manual('2026-10', '2026-11-01'),
         ]);
-        expect([201, 409]).toContain(response.status);
+        expect(response.status).toBe('fulfilled');
+        expect(generation.status).toBe('fulfilled');
+        if (response.status === 'fulfilled') expect([201, 409]).toContain(response.value.status);
+        if (payment.status === 'rejected') expect(payment.reason.status).toBe(409);
         await lifecycle.processMember(own);
+        await manual('2026-11', '2026-11-01');
         const rows = await dues.find({ beneficiaryId: own }).sort({ period: 1 }).lean();
         expect(rows.map((row) => row.period)).toEqual(['2026-10', '2026-11']);
         expect(rows[0]).toMatchObject({ _id: original._id, amount: 180, status: 'PAID' });
-        const settled = await payments.findOne({ status: 'CONFIRMED' }).lean();
-        expect(String(rows[0].settlementPaymentId)).toBe(String(settled._id));
-        expect(await payments.countDocuments()).toBe(1);
-        expect(rows[1].status).toBe('OPEN');
+        const settled = await payments.findById(rows[0].settlementPaymentId).lean();
+        expect(settled.status).toBe('CONFIRMED');
+        expect(await payments.countDocuments()).toBe(payment.status === 'fulfilled' ? 2 : 1);
+        expect(rows[1].status).toBe('PAID');
       });
 
       it('ordinary recovery keeps void and archived months unchanged and emits no payment', async () => {
@@ -768,15 +772,15 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
     });
     it('uses effective bank dates, not the date the administrator recorded the receipt', async () => {
       now = new Date('2027-01-07T15:00:00Z');
-      await core.prepareDues(adminId, own);
-      await manual('2026-10', '2027-01-05');
+      await core.prepareDues(adminId, own, '2026-12');
+      await manual('2026-12', '2027-01-05');
       expect((await lifecycle.processMember(own)).outcome).toBe('GENERATED');
       expect((await members.findById(own)).statePlayer).toBe(true);
     });
     it('a late verified payment preserves money but does not retroactively avoid termination', async () => {
       now = new Date('2027-01-08T15:00:00Z');
-      await core.prepareDues(adminId, own);
-      await manual('2026-10', '2027-01-07');
+      await core.prepareDues(adminId, own, '2026-12');
+      await manual('2026-12', '2027-01-07');
       await lifecycle.processMember(own);
       expect((await members.findById(own)).statePlayer).toBe(false);
       expect((await dues.findOne({ beneficiaryId: own, period: '2026-10' })).status).toBe('PAID');
@@ -844,7 +848,9 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       expect(await payments.countDocuments()).toBe(0);
       await expect(core.quote(own, [oldIds[0]])).rejects.toThrow();
       await configs.updateOne({}, { $set: { autoBlockEnabled: true } });
-      expect(await core.assessFinancialAccess(own)).toMatchObject({ financiallyRestricted: false });
+      expect(await core.assessFinancialAccess(own)).toMatchObject({
+        financiallyRestricted: true, overduePeriods: ['2027-03'],
+      });
       const current = await dues.findOne({ beneficiaryId: own, period: '2027-03' });
       expect((await core.quote(own, [String(current._id)])).amount).toBe(180);
       expect((await lifecycle.processMember(own)).outcome).toBe('GENERATED');
@@ -1365,12 +1371,12 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
     });
     it('keeps old real payments and reverses them without resurrecting non-collectible debt', async () => {
       now = new Date('2027-01-08T15:00:00Z');
-      await core.prepareDues(adminId, own);
-      const receipt = await manual('2026-10', '2027-01-07');
+      await core.prepareDues(adminId, own, '2026-12');
+      const receipt = await manual('2026-12', '2027-01-07');
       await lifecycle.processMember(own);
       now = new Date('2027-03-15T15:00:00Z');
       const preview = await admin.previewEnrollment('admin@example.invalid', own, '2027-03', true);
-      expect(preview.historicalTotal).toBe(360);
+      expect(preview.historicalTotal).toBe(0);
       await admin.enroll(
         'admin@example.invalid',
         own,
@@ -1395,7 +1401,9 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         'ARCHIVED',
       );
       await configs.updateOne({}, { $set: { autoBlockEnabled: true } });
-      expect(await core.assessFinancialAccess(own)).toMatchObject({ financiallyRestricted: false });
+      expect(await core.assessFinancialAccess(own)).toMatchObject({
+        financiallyRestricted: true, overduePeriods: ['2027-03'],
+      });
     });
     it('prevents generic activation bypasses and keeps inactive payments disabled', async () => {
       jan();

@@ -7,6 +7,7 @@ import {
   assertBillingStart,
   assertCanManage,
   assertCanPayDues,
+  assertCompleteFamilyPayment,
   assertConfiguration,
   assertMemberId,
   assertPaymentPeriod,
@@ -319,6 +320,23 @@ describe('Membership billing rules (no network or database)', () => {
     expect(
       assertPaymentSelection(rows, [...rows, due('2026-10', { beneficiaryId: cargaId })], october),
     ).toBe(36000);
+  });
+  it('requires the active household balance through the current month, not advances or settled dues', () => {
+    const prior = due('2026-11');
+    const current = due('2026-12');
+    const carga = due('2026-12', { beneficiaryId: cargaId });
+    const rows = [
+      prior,
+      current,
+      carga,
+      due('2027-01', { beneficiaryId: cargaId }),
+      due('2026-10', { status: 'PAID' }),
+      due('2026-10', { status: 'ARCHIVED' }),
+      due('2026-10', { status: 'VOID' }),
+    ];
+    expect(() => assertCompleteFamilyPayment([prior, carga], rows, '2026-12')).toThrow(/todas/);
+    expect(() => assertCompleteFamilyPayment([prior, current], rows, '2026-12')).toThrow(/todas/);
+    expect(() => assertCompleteFamilyPayment([prior, current, carga], rows, '2026-12')).not.toThrow();
   });
   it('rejects empty, repeated, settled, foreign-currency and mixed-price selections', () => {
     const row = due();

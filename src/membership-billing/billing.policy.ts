@@ -264,6 +264,23 @@ export function assertPaymentSelection(
   return amount;
 }
 
+export function assertCompleteFamilyPayment(
+  selected: BillingDue[],
+  householdDues: BillingDue[],
+  currentPeriod: string,
+) {
+  const selectedIds = new Set(selected.map((row) => String(row._id)));
+  if (
+    householdDues.some(
+      (row) =>
+        row.status === 'OPEN' && row.period <= currentPeriod && !selectedIds.has(String(row._id)),
+    )
+  )
+    throw new ConflictException(
+      'El pago debe incluir todas las cuotas pendientes del titular y sus cargas activas hasta el mes actual.',
+    );
+}
+
 export function financialAccess(
   member: BillingMember,
   dues: BillingDue[],

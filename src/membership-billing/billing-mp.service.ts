@@ -160,6 +160,8 @@ export class MembershipMpService {
       .digest('hex');
     const attempt = await this.payments.db.transaction(async (session) => {
       const actor = await this.actor(email, session);
+      if (actor.partnerType !== 'Titular')
+        throw new ForbiddenException('Solo el titular puede iniciar un pago familiar en linea.');
       const old = await this.payments
         .findOne({ 'idempotency.actorId': actor._id, 'idempotency.key': key })
         .session(session)

@@ -743,6 +743,7 @@ export class BillingAdminService {
         name: person.namePlayer,
         email: person.email,
         memberType: person.partnerType,
+        titularId: person.titularId ? String(person.titularId) : undefined,
         active: person.statePlayer,
         billingStartPeriod: person.billingStartPeriod,
         historyReviewAvailable: Boolean(

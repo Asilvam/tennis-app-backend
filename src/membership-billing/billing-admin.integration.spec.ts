@@ -225,7 +225,9 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
     });
     it('filters history by beneficiary rather than by the person who paid', async () => {
       const body = await draft();
-      await call('payments', { ...body, dueIds: [body.dueIds[1]], amount: 50 });
+      await dues.deleteOne({ _id: body.dueIds[0] });
+      expect((await call('payments', { ...body, dueIds: [body.dueIds[1]], amount: 50 })).status)
+        .toBe(201);
       const own = await call(`payments?beneficiaryId=${titularId}`);
       const carga = await call(`payments?beneficiaryId=${cargaId}`);
       expect(own.body.total).toBe(0);
@@ -327,7 +329,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         },
       );
       await dues.deleteMany({ beneficiaryId: titularId, period: '2026-11' });
-      now = new Date('2026-12-06T15:00:00Z');
+      now = new Date('2026-12-05T15:00:00Z');
       expect((await call(`members/${titularId}/access`)).body).toMatchObject({
         canReserve: true,
         missingPeriods: [],
@@ -432,6 +434,16 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       expect(payment.payer.memberId).toBeUndefined();
       expect(payment.notifications).toHaveLength(0);
       expect(await members.countDocuments()).toBe(3);
+    });
+    it('rejects a partial household payment even with a verified external payer', async () => {
+      const body = await draft({
+        method: 'BANK_DEPOSIT', payerMemberId: undefined, payerName: 'Persona externa',
+      });
+      await expect(admin.registerBankPayment(adminEmail,
+        { ...body, dueIds: [body.dueIds[1]], amount: 50 }, key(),
+      )).rejects.toThrow(/todas las cuotas/);
+      expect(await dues.countDocuments({ status: 'OPEN' })).toBe(2);
+      expect(await payments.countDocuments()).toBe(0);
     });
     it('reverses a bank entry without deleting evidence or refunding money', async () => {
       const result = await admin.registerBankPayment(adminEmail, await draft(), key());

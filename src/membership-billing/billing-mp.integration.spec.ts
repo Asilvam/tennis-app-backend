@@ -272,6 +272,20 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       await expect(mp.checkout(email, dueIds, key)).rejects.toMatchObject({ status: 403 });
       expect(post).not.toHaveBeenCalled();
     });
+    it('does not open checkout if the titular omits any current or overdue family due', async () => {
+      for (const ids of [[dueIds[0]], [dueIds[1]]]) {
+        await expect(mp.checkout(email, ids, key)).rejects.toThrow(/todas las cuotas/);
+      }
+      expect(post).not.toHaveBeenCalled();
+      expect(await payments.countDocuments()).toBe(0);
+    });
+    it('does not allow a carga with admin rights to use personal checkout', async () => {
+      await members.updateOne({ _id: carga }, { $set: { role: 'admin' } });
+      expect(await portal.permissions('test2@example.invalid')).toMatchObject({ canPay: false });
+      await expect(mp.checkout('test2@example.invalid', [dueIds[1]], key))
+        .rejects.toMatchObject({ status: 403 });
+      expect(post).not.toHaveBeenCalled();
+    });
     it('confirms provider approval, all dues and audit without queuing email', async () => {
       await checkout();
       expect(await mp.receive('123')).toMatchObject({ status: 'CONFIRMED' });
@@ -381,6 +395,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
     });
     it('does not partially allocate captured funds if a bank payment already settled one due', async () => {
       await checkout();
+      await members.updateOne({ _id: carga }, { $set: { statePlayer: false } });
       await bank.registerBankPayment(
         'admin@example.invalid',
         {
@@ -395,6 +410,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         },
         'bank-fixture-key-00001',
       );
+      await members.updateOne({ _id: carga }, { $set: { statePlayer: true } });
       expect((await mp.receive('123')).status).toBe('REVIEW_REQUIRED');
       expect(await dues.countDocuments({ status: 'PAID' })).toBe(1);
       expect((await dues.findById(dueIds[1])).status).toBe('OPEN');
@@ -502,7 +518,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         await enableBlock();
         const admin = await members.findOne({ email: 'admin@example.invalid' });
         now = new Date('2026-11-05T15:00:00Z');
-        await core.prepareDues(String(admin._id), own, '2026-11');
+        const ownDues = await core.prepareDues(String(admin._id), own, '2026-11');
         const Authorization = `Bearer ${jwt.sign({ email, role: 'user' })}`;
         const sameSession = (path: string, body?: unknown) => call(path, body, email, { Authorization });
         const original = await members.findById(own).lean();
@@ -519,10 +535,10 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         expect((await sameSession('/membership-billing/me/payments')).status).toBe(200);
         expect((await sameSession('/membership-billing/me/dues', {})).status).toBe(201);
         expect(await members.findById(own).lean()).toEqual(original);
-        await bankPayment([dueIds[0]], 180, 'cutoff');
+        await bankPayment([...ownDues.map((row) => String(row._id)), dueIds[1]], 410, 'cutoff');
         for (const route of ['/court-reserve', '/booking/multiple'])
           expect((await sameSession(route, {})).status).toBe(201);
-        expect((await dues.findOne({ beneficiaryId: own, period: '2026-11' })).status).toBe('OPEN');
+        expect((await dues.findOne({ beneficiaryId: own, period: '2026-11' })).status).toBe('PAID');
         expect(await portal.permissions(email)).toMatchObject({ canReserve: true, overduePeriods: [] });
       });
 
@@ -553,7 +569,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         expect(await portal.permissions('test2@example.invalid')).toMatchObject({
           canPay: false,
           canReserve: false,
-          householdHasOverdueDues: true,
+          hasOverdueDues: true,
         });
         await expect(core.quote(carga, [dueIds[1]])).rejects.toMatchObject({ status: 403 });
         expect(
@@ -566,25 +582,20 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
           ).status,
         ).toBe(403);
 
-        await bankPayment([dueIds[1]], 50, 'carga-paid-by-titular');
-        expect(await portal.permissions(email)).toMatchObject({ canReserve: false });
-        expect(await portal.permissions('test2@example.invalid')).toMatchObject({
-          canReserve: false,
-        });
-        expect((await call('/court-reserve', {}, 'test2@example.invalid')).status).toBe(403);
-
-        await bankPayment([dueIds[0]], 180, 'titular-paid');
+        await expect(bankPayment([dueIds[1]], 50, 'partial-family'))
+          .rejects.toThrow(/todas las cuotas/);
+        await bankPayment(dueIds, 230, 'family-paid-by-titular');
         expect(await portal.permissions(email)).toMatchObject({ canReserve: true });
         expect(await portal.permissions('test2@example.invalid')).toMatchObject({
           canReserve: true,
-          householdHasOverdueDues: false,
+          hasOverdueDues: false,
         });
 
         await dues.updateOne({ _id: dueIds[1] }, { $set: { status: 'OPEN' } });
         expect(await portal.permissions(email)).toMatchObject({ canReserve: false });
         expect(await portal.permissions('test2@example.invalid')).toMatchObject({
           canReserve: false,
-          householdHasOverdueDues: true,
+          hasOverdueDues: true,
         });
 
         await dues.updateOne({ _id: dueIds[1] }, { $set: { status: 'PAID' } });
@@ -597,18 +608,18 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         expect((await call('/court-reserve', {})).status).toBe(403);
       });
 
-      it('allows October alone or October plus November on November 1, never November alone', async () => {
+      it('requires all issued October and November dues on November 1', async () => {
         now = new Date('2026-11-01T03:00:00Z');
         const admin = await members.findOne({ email: 'admin@example.invalid' });
         const rows = await core.prepareDues(String(admin._id), own, '2026-11');
         const ids = rows.map((row) => String(row._id));
-        expect((await core.quote(own, [ids[0]])).amount).toBe(180);
-        expect((await core.quote(own, ids)).amount).toBe(360);
+        await expect(core.quote(own, [ids[0], dueIds[1]])).rejects.toMatchObject({ status: 409 });
+        await expect(core.quote(own, ids)).rejects.toMatchObject({ status: 409 });
         await expect(core.quote(own, [ids[1]])).rejects.toMatchObject({ status: 409 });
         expect((await call('/membership-billing/checkout', { dueIds: [ids[1]] })).status).toBe(409);
-        const attempt = await call('/membership-billing/checkout', { dueIds: ids });
+        const attempt = await call('/membership-billing/checkout', { dueIds: [...ids, dueIds[1]] });
         expect(attempt.status).toBe(201);
-        expect(attempt.body.amount).toBe(360);
+        expect(attempt.body.amount).toBe(410);
         expect(await dues.countDocuments({ beneficiaryId: own, status: 'PAID' })).toBe(0);
       });
     });

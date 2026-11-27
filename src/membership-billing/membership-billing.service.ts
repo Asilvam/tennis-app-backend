@@ -24,6 +24,7 @@ import {
   assertBillingStart,
   assertCanManage,
   assertCanPayDues,
+  assertCompleteFamilyPayment,
   assertConfiguration,
   assertMemberId,
   assertPaymentPeriod,
@@ -241,6 +242,7 @@ export class MembershipBillingService {
       throw new BadRequestException('Una cuota no esta disponible.');
     const config = await this.configuration(session);
     const beneficiaryIds = [...new Set(selected.map((row) => String(row.beneficiaryId)))];
+    const householdIds = new Set<string>();
     await this.members.updateOne({ _id: actor._id }, { $inc: { __v: 1 } }, { session }).exec();
     for (const id of beneficiaryIds.sort()) {
       const beneficiary = await this.member(id, session);
@@ -249,6 +251,11 @@ export class MembershipBillingService {
         throw new ConflictException(
           'La facturacion de socios inactivos requiere revision administrativa.',
         );
+      const titularId =
+        beneficiary.partnerType === 'Titular' ? beneficiary._id : beneficiary.titularId;
+      if (!titularId)
+        throw new ConflictException('El socio necesita un titular asociado para registrar el pago.');
+      householdIds.add(String(titularId));
       if (
         selected.some(
           (row) => String(row.beneficiaryId) === id && !isBillablePeriod(beneficiary, row.period),
@@ -283,12 +290,37 @@ export class MembershipBillingService {
       )
         throw new ConflictException('La cuota de prueba requiere revisar su autorizacion.');
     }
+    if (householdIds.size !== 1)
+      throw new ConflictException('Registra un pago separado para cada grupo familiar.');
+    const titularId = [...householdIds][0];
+    const titular = await this.member(titularId, session);
+    if (!titular.statePlayer || titular.partnerType !== 'Titular')
+      throw new ConflictException('El grupo familiar no tiene un titular activo.');
+    const cargas = await this.members
+      .find({ titularId, partnerType: { $in: ['Carga', 'Familiar'] } })
+      .select('_id statePlayer')
+      .session(session)
+      .lean()
+      .exec();
+    const locked = new Set([actorId, ...beneficiaryIds]);
+    const additionalIds = [titularId, ...cargas.map((person) => String(person._id))]
+      .filter((id) => !locked.has(id));
+    // Serialize against generation or edits even for family members omitted from the request.
+    if (additionalIds.length)
+      await this.members
+        .updateMany({ _id: { $in: additionalIds } }, { $inc: { __v: 1 } }, { session })
+        .exec();
+    const familyIds = [
+      titularId,
+      ...cargas.filter((person) => person.statePlayer).map((person) => String(person._id)),
+    ];
     const all = await this.dues
-      .find({ beneficiaryId: { $in: beneficiaryIds } })
+      .find({ beneficiaryId: { $in: familyIds } })
       .session(session)
       .lean()
       .exec();
     const amount = assertPaymentSelection(selected as BillingDue[], all as BillingDue[], now);
+    assertCompleteFamilyPayment(selected as BillingDue[], all as BillingDue[], monthAt(now));
     return {
       amount,
       currency: 'CLP',

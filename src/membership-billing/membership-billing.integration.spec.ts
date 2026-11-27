@@ -215,6 +215,10 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       expect(standard[0].amount).toBe(18000);
       await expect(
         service.quote(titularId, [String(standard[0]._id), String(test[0]._id)]),
+      ).rejects.toThrow(/grupo familiar/);
+      await members.updateOne({ _id: otherId }, { $set: { partnerType: 'Carga', titularId } });
+      await expect(
+        service.quote(titularId, [String(standard[0]._id), String(test[0]._id)]),
       ).rejects.toMatchObject({ status: 400 });
     });
     it('rejects foreign beneficiaries, inactive actors and carga paying for titular', async () => {

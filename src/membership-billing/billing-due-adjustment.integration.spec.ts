@@ -265,12 +265,17 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       change(),
       mp.checkout(email, [String(rows[0]._id)], 'concurrent-type-checkout'),
     ]);
-    expect(results[1].status).toBe('fulfilled');
     const due = await dues.findById(rows[0]._id),
       payment = await payments.findOne(),
       person = await members.findById(member);
-    expect(payment.amount).toBe(due.amount);
     expect(due.amount).toBe(person.partnerType === 'Carga' ? 50 : 180);
+    if (results[1].status === 'rejected') {
+      expect(results[1].reason.status).toBe(403);
+      expect(person.partnerType).toBe('Carga');
+      expect(payment).toBeNull();
+    } else {
+      expect(payment.amount).toBe(due.amount);
+    }
     if (results[0].status === 'rejected') expect(results[0].reason.status).toBe(409);
   });
 });

@@ -61,7 +61,7 @@ export class BillingPortalService {
 
   async permissions(email: string) {
     const actor = await this.actor(email);
-    const canPay = actor.role === 'admin' || actor.partnerType === 'Titular';
+    const canPay = actor.partnerType === 'Titular';
     if (!this.enabled())
       return {
         ...reservationPermissions(actor),
