@@ -23,10 +23,13 @@ import { BillingLifecycleService } from './billing-lifecycle.service';
 import { BillingLifecycleController } from './billing-lifecycle.controller';
 import { BillingEnrollmentService } from './billing-enrollment.service';
 import { BillingEnrollmentController } from './billing-enrollment.controller';
+import { EmailModule } from '../email/email.module';
+import { BillingReceiptService } from './billing-receipt.service';
 
 // Administrative routes retain their existing permission and configuration guards.
 @Module({
   imports: [
+    EmailModule,
     MongooseModule.forFeature([
       { name: MembershipDue.name, schema: MembershipDueSchema },
       { name: MembershipPayment.name, schema: MembershipPaymentSchema },
@@ -60,6 +63,7 @@ import { BillingEnrollmentController } from './billing-enrollment.controller';
     BillingDueAdjustmentService,
     BillingLifecycleService,
     BillingEnrollmentService,
+    BillingReceiptService,
     { provide: BILLING_CLOCK, useValue: () => new Date() },
   ],
   exports: [

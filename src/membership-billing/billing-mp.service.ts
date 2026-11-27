@@ -6,6 +6,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -20,6 +21,7 @@ import { MembershipDue } from './entities/membership-due.entity';
 import { MembershipBillingService, BILLING_CLOCK } from './membership-billing.service';
 import { uncertainMembershipPaymentFilter } from './billing-payment-state.policy';
 import { assertCanManage, assertMemberId } from './billing.policy';
+import { BillingReceiptService } from './billing-receipt.service';
 
 export interface MembershipProviderSnapshot {
   paymentId: string;
@@ -48,6 +50,7 @@ export class MembershipMpService {
     @InjectModel(Register.name) private readonly members: Model<Register>,
     @InjectModel(AuditLog.name) private readonly audit: Model<AuditLog>,
     @Inject(BILLING_CLOCK) private readonly clock: () => Date,
+    @Optional() private readonly receipts?: BillingReceiptService,
   ) {}
 
   private settings() {
@@ -420,7 +423,7 @@ export class MembershipMpService {
     this.reference(snapshot.reference);
     const eventId = `membership:mp:${createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')}`;
     const now = this.clock();
-    return this.payments.db.transaction(async (session) => {
+    const result = await this.payments.db.transaction(async (session) => {
       const original = await this.payments
         .findOne({ publicReference: snapshot.reference, method: 'MERCADO_PAGO' })
         .session(session)
@@ -596,6 +599,14 @@ export class MembershipMpService {
       );
       return { status, duplicate: false };
     });
+    if (result.status === 'CONFIRMED') {
+      try {
+        await this.receipts?.deliver(snapshot.reference);
+      } catch {
+        /* Provider confirmation must never depend on email delivery. */
+      }
+    }
+    return result;
   }
 
   private auditEvent(

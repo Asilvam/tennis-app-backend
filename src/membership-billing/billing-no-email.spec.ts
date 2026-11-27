@@ -3,17 +3,18 @@ import { MembershipBillingModule } from './membership-billing.module';
 import { MembershipPaymentSchema } from './entities/membership-payment.entity';
 import { Mongoose, Types } from 'mongoose';
 
-describe('Monthly payments without automatic email', () => {
-  it('does not register an email worker or import the email module', () => {
+describe('Monthly payments without a background email worker', () => {
+  it('registers the punctual receipt sender but no background worker', () => {
     const providers = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, MembershipBillingModule);
     const imports = Reflect.getMetadata(MODULE_METADATA.IMPORTS, MembershipBillingModule);
     expect(providers.map((provider) => provider.name)).not.toContain('BillingNotificationsService');
-    expect(imports.map((module) => module.name)).not.toContain('EmailModule');
+    expect(imports.map((module) => module.name)).toContain('EmailModule');
     expect(providers.map((provider) => provider.name)).toEqual(
       expect.arrayContaining([
         'BillingAdminService',
         'MembershipMpService',
         'BillingLifecycleService',
+        'BillingReceiptService',
       ]),
     );
   });

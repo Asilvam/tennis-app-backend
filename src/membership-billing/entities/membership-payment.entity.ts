@@ -122,6 +122,23 @@ export class MembershipPayment {
   idempotency?: { actorId?: Types.ObjectId; key?: string; hash?: string };
   @Prop({ type: String, required: true, enum: ['STANDARD', 'TEST'] }) pricingMode: PricingMode;
   @Prop({ type: [String], default: [] }) reviewReasons: string[];
+  @Prop({
+    type: {
+      status: { type: String, enum: ['CLAIMED', 'SENT', 'REVIEW'] },
+      recipient: String,
+      claimedAt: Date,
+      sentAt: Date,
+      reason: String,
+    },
+    _id: false,
+  })
+  receiptNotice?: {
+    status: 'CLAIMED' | 'SENT' | 'REVIEW';
+    recipient?: string;
+    claimedAt?: Date;
+    sentAt?: Date;
+    reason?: string;
+  };
   // Legacy email evidence only; no worker processes or adds notifications.
   @Prop({
     type: [

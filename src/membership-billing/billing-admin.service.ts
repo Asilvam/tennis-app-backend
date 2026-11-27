@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -37,6 +38,7 @@ import { EnrollMembershipDto } from './dto/enroll-membership.dto';
 import { uncertainMembershipPaymentFilter } from './billing-payment-state.policy';
 import { enrollmentReason, initialEnrollmentPlan } from './billing-enrollment.policy';
 import { duesGenerationPlan } from './billing-generation.policy';
+import { BillingReceiptService } from './billing-receipt.service';
 
 @Injectable()
 export class BillingAdminService {
@@ -49,6 +51,7 @@ export class BillingAdminService {
     @InjectModel(Register.name) private readonly members: Model<Register>,
     @InjectModel(AuditLog.name) private readonly audit: Model<AuditLog>,
     @Inject(BILLING_CLOCK) private readonly clock: () => Date,
+    @Optional() private readonly receipts?: BillingReceiptService,
   ) {}
 
   private async admin(email: string, session?: ClientSession) {
@@ -827,7 +830,7 @@ export class BillingAdminService {
     };
     const hash = createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
     await this.indexesReady();
-    return this.payments.db.transaction(async (session) => {
+    const result = await this.payments.db.transaction(async (session) => {
       const currentAdmin = await this.admin(email, session);
       const existing = await this.payments
         .findOne({ 'idempotency.actorId': currentAdmin._id, 'idempotency.key': idempotencyKey })
@@ -957,6 +960,14 @@ export class BillingAdminService {
       );
       return { id: String(payment._id), publicReference, status: payment.status, duplicate: false };
     });
+    if (result.status === 'CONFIRMED') {
+      try {
+        await this.receipts?.deliver(result.publicReference);
+      } catch {
+        /* Payment remains confirmed; the receipt is reviewed separately. */
+      }
+    }
+    return result;
   }
 
   async reverseBankPayment(email: string, id: string, reason: string, key: string) {
