@@ -28,7 +28,6 @@ import {
   monthAt,
   periodsBetween,
   priceFor,
-  financialAccess,
   reservationPermissions,
 } from './billing.policy';
 import { BILLING_CONFIG_KEY, BILLING_TIMEZONE } from './billing.types';
@@ -186,8 +185,7 @@ export class BillingAdminService {
     const config = await this.config();
     const member = await this.members.findById(id).select('+billingPeriods').lean().exec();
     if (!member) throw new NotFoundException('Socio no encontrado.');
-    const rows = await this.dues.find({ beneficiaryId: member._id }).lean().exec();
-    const financial = financialAccess(member, rows, config, this.clock());
+    const financial = await this.core.assessHouseholdFinancialAccess(id);
     return {
       memberId: id,
       ...reservationPermissions(
@@ -209,6 +207,18 @@ export class BillingAdminService {
       .exec();
     if (!person) throw new NotFoundException('Socio no encontrado.');
     await this.validTitular(person, session);
+    const family = person.partnerType === 'Titular'
+      ? await this.members
+          .find({ titularId: person._id, statePlayer: true })
+          .select('+billingPeriods +billingClosure')
+          .sort({ _id: 1 })
+          .session(session || null)
+          .lean()
+          .exec()
+      : [];
+    const beneficiaries = [person, ...family.filter((charge) =>
+      !charge.billingStartPeriod || charge.billingStartPeriod <= through,
+    )];
     const config = await this.configs
       .findOne({ key: BILLING_CONFIG_KEY })
       .session(session || null)
@@ -217,8 +227,9 @@ export class BillingAdminService {
     if (!config)
       throw new ServiceUnavailableException('Mensualidades pendientes de configuracion.');
     const existing = await this.dues
-      .find({ beneficiaryId: id, period: { $lte: through } })
+      .find({ beneficiaryId: { $in: beneficiaries.map((member) => member._id) }, period: { $lte: through } })
       .select({
+        beneficiaryId: 1,
         period: 1,
         status: 1,
         amount: 1,
@@ -235,7 +246,43 @@ export class BillingAdminService {
       .session(session || null)
       .lean()
       .exec();
-    return duesGenerationPlan(person, existing, through, config, now);
+    const plans = beneficiaries.map((member) => {
+      try {
+        return duesGenerationPlan(
+          member,
+          existing.filter((due) => String(due.beneficiaryId) === String(member._id)),
+          through,
+          config,
+          now,
+        );
+      } catch (error) {
+        if (member._id.equals(person._id)) throw error;
+        throw new ConflictException(`${member.namePlayer}: ${(error as Error).message}`);
+      }
+    });
+    const [primary] = plans;
+    const members = plans.map((plan) => ({
+      memberId: plan.memberId,
+      name: plan.name,
+      memberType: plan.memberType,
+      newCount: plan.newCount,
+      existingCount: plan.existingCount,
+      total: plan.total,
+      newRows: plan.newRows,
+      existingRows: plan.existingRows,
+    }));
+    return {
+      ...primary,
+      newRows: plans.flatMap((plan) => plan.newRows.map((row) => ({ ...row, beneficiaryId: plan.memberId }))),
+      existingRows: plans.flatMap((plan) => plan.existingRows.map((row) => ({ ...row, beneficiaryId: plan.memberId }))),
+      newCount: plans.reduce((sum, plan) => sum + plan.newCount, 0),
+      existingCount: plans.reduce((sum, plan) => sum + plan.existingCount, 0),
+      total: plans.reduce((sum, plan) => sum + plan.total, 0),
+      members,
+      approvalHash: createHash('sha256')
+        .update(JSON.stringify(plans.map((plan) => plan.approvalHash)))
+        .digest('hex'),
+    };
   }
 
   async previewDues(email: string, id: string, through: string) {
@@ -275,10 +322,10 @@ export class BillingAdminService {
         const plan = await this.generationPlan(id, input.throughPeriod, now, session);
         if (plan.approvalHash !== input.approvalHash)
           throw new ConflictException('Los datos o las cuotas cambiaron. Vuelve a revisar.');
-        if (plan.newCount)
+        for (const member of plan.members.filter((row) => row.newCount))
           await this.core.prepareDuesInSession(
             String(currentActor._id),
-            id,
+            member.memberId,
             plan.throughPeriod,
             session,
             now,
@@ -871,22 +918,22 @@ export class BillingAdminService {
             'Existe otro pago con igual referencia, fecha y monto. ' +
             'Verifica un ingreso distinto antes de continuar.',
         });
-      let payer: { memberId?: Types.ObjectId; name: string; email?: string } = { name: payerName };
-      if (input.payerMemberId) {
-        assertMemberId(input.payerMemberId);
-        const person = await this.members
-          .findById(input.payerMemberId)
-          .session(session)
-          .lean()
-          .exec();
-        if (!person) throw new BadRequestException('El pagador seleccionado no existe.');
-        payer = { memberId: person._id, name: person.namePlayer, email: person.email };
-      }
       const beneficiaries = await this.members
         .find({ _id: { $in: quote.allocations.map((row) => row.beneficiaryId) } })
         .session(session)
         .lean()
         .exec();
+      const first = beneficiaries.find((person) =>
+        String(person._id) === quote.allocations[0].beneficiaryId,
+      );
+      const holderId = first?.partnerType === 'Titular' ? first._id : first?.titularId;
+      const holder = holderId
+        ? await this.members.findOne({ _id: holderId, partnerType: 'Titular', statePlayer: true })
+            .session(session).lean().exec()
+        : null;
+      if (!holder || String(input.payerMemberId) !== String(holder._id) || payerName !== holder.namePlayer)
+        throw new BadRequestException('El pago debe registrarse a nombre del titular del grupo.');
+      const payer = { memberId: holder._id, name: holder.namePlayer, email: holder.email };
       const publicReference = `membership_${randomUUID()}`;
       const [payment] = await this.payments.create(
         [

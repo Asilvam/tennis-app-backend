@@ -225,12 +225,10 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
     });
     it('filters history by beneficiary rather than by the person who paid', async () => {
       const body = await draft();
-      await dues.deleteOne({ _id: body.dueIds[0] });
-      expect((await call('payments', { ...body, dueIds: [body.dueIds[1]], amount: 50 })).status)
-        .toBe(201);
+      expect((await call('payments', body)).status).toBe(201);
       const own = await call(`payments?beneficiaryId=${titularId}`);
       const carga = await call(`payments?beneficiaryId=${cargaId}`);
-      expect(own.body.total).toBe(0);
+      expect(own.body.total).toBe(1);
       expect(carga.body.total).toBe(1);
       expect(carga.body.items[0].payer.memberId).toBe(titularId);
     });
@@ -422,26 +420,23 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       expect(await dues.countDocuments({ status: 'PAID' })).toBe(0);
       expect((await members.findById(adminId)).__v).toBe(before);
     });
-    it('records a bank deposit with an external payer without inventing a user or sending an email', async () => {
-      const body = await draft({
-        method: 'BANK_DEPOSIT',
-        payerMemberId: undefined,
-        payerName: 'Persona externa',
-      });
+    it('records a bank deposit under the titular without sending an email', async () => {
+      const body = await draft({ method: 'BANK_DEPOSIT' });
       const result = await admin.registerBankPayment(adminEmail, body, key());
       const payment = await payments.findById(result.id);
       expect(payment.method).toBe('BANK_DEPOSIT');
-      expect(payment.payer.memberId).toBeUndefined();
+      expect(String(payment.payer.memberId)).toBe(titularId);
       expect(payment.notifications).toHaveLength(0);
       expect(await members.countDocuments()).toBe(3);
     });
-    it('rejects a partial household payment even with a verified external payer', async () => {
-      const body = await draft({
-        method: 'BANK_DEPOSIT', payerMemberId: undefined, payerName: 'Persona externa',
-      });
+    it('rejects a partial household payment and payment under a carga', async () => {
+      const body = await draft({ method: 'BANK_DEPOSIT' });
       await expect(admin.registerBankPayment(adminEmail,
         { ...body, dueIds: [body.dueIds[1]], amount: 50 }, key(),
       )).rejects.toThrow(/todas las cuotas/);
+      await expect(admin.registerBankPayment(adminEmail,
+        { ...body, payerMemberId: cargaId, payerName: 'usuario test 2' }, key('carga'),
+      )).rejects.toThrow(/titular/);
       expect(await dues.countDocuments({ status: 'OPEN' })).toBe(2);
       expect(await payments.countDocuments()).toBe(0);
     });
@@ -589,6 +584,18 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       await expect(admin.memberDues(adminEmail, titularId, '2027-02')).rejects.toMatchObject({
         status: 400,
       });
+    });
+    it('rejects an advance payment that omits an active carga for the selected month', async () => {
+      const data = await admin.memberDues(adminEmail, titularId, '2026-11');
+      const partial = data.dues.filter((row) =>
+        row.period === '2026-10' || String(row.beneficiaryId) === titularId,
+      );
+      const body = await draft({ dueIds: partial.map((row) => row.id), amount: 410 });
+      await expect(admin.registerBankPayment(adminEmail, body, key())).rejects.toThrow(
+        /todas las cuotas/,
+      );
+      expect(await payments.countDocuments()).toBe(0);
+      expect(await dues.countDocuments({ status: 'PAID' })).toBe(0);
     });
     const unenrolled = async (id = titularId) => {
       await members.updateOne({ _id: id }, { $unset: { billingStartPeriod: 1 } });
@@ -819,13 +826,14 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       const before = await members.find({}).lean();
       const result = await call(`members/${titularId}/dues/preview`, { throughPeriod: '2027-01' });
       expect(result.status).toBe(201);
-      expect(result.body).toMatchObject({ newCount: 4, existingCount: 0, total: 720 });
+      expect(result.body).toMatchObject({ newCount: 8, existingCount: 0, total: 920 });
+      expect(result.body.members.map((row) => row.memberId)).toEqual([titularId, cargaId]);
       expect(await members.find({}).lean()).toEqual(before);
       expect(await dues.countDocuments()).toBe(0);
       expect(await audit.countDocuments()).toBe(0);
       expect(await payments.countDocuments()).toBe(0);
     });
-    it('generates only the explicitly selected beneficiary and deduplicates concurrent confirmations', async () => {
+    it('generates titular and active cargas atomically and deduplicates concurrent confirmations', async () => {
       const body = await generation();
       const results = await Promise.all([
         call(`members/${titularId}/dues`, body),
@@ -833,9 +841,9 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       ]);
       expect(results.map((row) => row.status)).toEqual([201, 201]);
       expect(results.map((row) => row.body.duplicate).sort()).toEqual([false, true]);
-      expect(results[0].body).toMatchObject({ createdDues: 4, existingDues: 0, total: 720 });
+      expect(results[0].body).toMatchObject({ createdDues: 8, existingDues: 0, total: 920 });
       expect(await dues.countDocuments({ beneficiaryId: titularId })).toBe(4);
-      expect(await dues.countDocuments({ beneficiaryId: cargaId })).toBe(0);
+      expect(await dues.countDocuments({ beneficiaryId: cargaId })).toBe(4);
       expect(await payments.countDocuments()).toBe(0);
       expect(await audit.countDocuments({ 'metadata.reason': 'MEMBERSHIP_DUES_GENERATION' })).toBe(
         1,
@@ -844,6 +852,17 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         (await call(`members/${titularId}/dues`, { ...body, throughPeriod: '2026-12' })).status,
       ).toBe(409);
     });
+    it('does not generate dues for an inactive carga', async () => {
+      await members.updateOne({ _id: cargaId }, { $set: { statePlayer: false } });
+      const preview = await call(`members/${titularId}/dues/preview`, { throughPeriod: '2027-01' });
+      expect(preview.body).toMatchObject({ newCount: 4, total: 720 });
+      expect(preview.body.members).toHaveLength(1);
+      const result = await call(`members/${titularId}/dues`, {
+        throughPeriod: '2027-01', approvalHash: preview.body.approvalHash,
+      });
+      expect(result.body.createdDues).toBe(4);
+      expect(await dues.countDocuments({ beneficiaryId: cargaId })).toBe(0);
+    });
     it('rejects a concurrent distinct key with stale preview without duplicating periods', async () => {
       const body = await generation();
       const results = await Promise.all([
@@ -851,7 +870,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         call(`members/${titularId}/dues`, body, token(), key('distinct-two')),
       ]);
       expect(results.map((row) => row.status).sort()).toEqual([201, 409]);
-      expect(await dues.countDocuments()).toBe(4);
+      expect(await dues.countDocuments()).toBe(8);
       expect(await audit.countDocuments()).toBe(1);
     });
     it('serializes with the existing monthly generation engine without duplicate or partial ranges', async () => {
@@ -921,7 +940,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       const body = await generation();
       const result = await call(`members/${titularId}/dues`, body);
       expect(result.status).toBe(201);
-      expect(result.body).toMatchObject({ createdDues: 2, existingDues: 1 });
+      expect(result.body).toMatchObject({ createdDues: 6, existingDues: 1 });
       expect(await dues.findById(before._id).lean()).toEqual(before);
       expect(await dues.exists({ beneficiaryId: titularId, period: '2026-11' })).toBeNull();
     });
@@ -931,24 +950,25 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       const paid = await dues.findOne({ beneficiaryId: titularId }).lean();
       const storedPayment = await payments.find({}).lean();
       const preview = await call(`members/${titularId}/dues/preview`, { throughPeriod: '2027-01' });
-      expect(preview.body).toMatchObject({ newCount: 3, existingCount: 1, total: 540 });
+      expect(preview.body).toMatchObject({ newCount: 6, existingCount: 2, total: 690 });
       expect(preview.body.existingRows[0].status).toBe('PAID');
       const result = await call(`members/${titularId}/dues`, {
         throughPeriod: '2027-01',
         approvalHash: preview.body.approvalHash,
       });
-      expect(result.body.createdDues).toBe(3);
+      expect(result.body.createdDues).toBe(6);
       expect(await dues.findById(paid._id).lean()).toEqual(paid);
       expect(await payments.find({}).lean()).toEqual(storedPayment);
     });
     it('records a no-change confirmation without changing member versions or existing rows', async () => {
       await core.prepareDues(adminId, titularId);
+      await core.prepareDues(adminId, cargaId);
       const before = await dues.find({}).lean();
       const member = await members.findById(titularId).lean();
       const body = await generation(titularId, '2026-10');
       const result = await call(`members/${titularId}/dues`, body);
       expect(result.status).toBe(201);
-      expect(result.body).toMatchObject({ createdDues: 0, existingDues: 1, total: 0 });
+      expect(result.body).toMatchObject({ createdDues: 0, existingDues: 2, total: 0 });
       expect(await dues.find({}).lean()).toEqual(before);
       expect(await members.findById(titularId).lean()).toEqual(member);
     });
@@ -981,7 +1001,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       expect(await dues.countDocuments()).toBe(0);
       expect(await audit.countDocuments()).toBe(0);
       expect(await members.findById(titularId).lean()).toEqual(before);
-      expect((await call(`members/${titularId}/dues`, body)).body.createdDues).toBe(4);
+      expect((await call(`members/${titularId}/dues`, body)).body.createdDues).toBe(8);
     });
     it('replays the stored generation after month rollover but rejects an unapplied stale preview', async () => {
       const own = await generation();
@@ -990,7 +1010,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
       now = new Date('2026-11-01T04:00:00Z');
       expect((await call(`members/${titularId}/dues`, own)).body).toMatchObject({
         duplicate: true,
-        createdDues: 4,
+        createdDues: 8,
         throughPeriod: '2027-01',
       });
       expect((await call(`members/${cargaId}/dues`, carga)).status).toBe(409);

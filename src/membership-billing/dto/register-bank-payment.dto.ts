@@ -20,7 +20,7 @@ export class RegisterBankPaymentDto extends SelectMembershipDuesDto {
     'BANK_TRANSFER' | 'BANK_DEPOSIT' | 'CASH';
   @IsInt() @Min(1) amount: number;
   @IsString() @MinLength(1) @MaxLength(140) payerName: string;
-  @IsOptional() @IsMongoId() payerMemberId?: string;
+  @IsMongoId() payerMemberId: string;
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) receivedDate: string;
   @ValidateIf((input) => input.method !== 'CASH' || input.reference !== undefined)
   @IsString()

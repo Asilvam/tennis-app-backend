@@ -1,5 +1,6 @@
 import { MembershipBillingService } from './membership-billing.service';
 import { proposedBillingConfiguration } from './billing.types';
+import { reservationPermissions } from './billing.policy';
 
 const query = <T>(value: T) => ({
   select: () => query(value),
@@ -38,6 +39,7 @@ describe('Household membership access', () => {
   });
   let dues: any[];
   let config: ReturnType<typeof proposedBillingConfiguration>;
+  let people: any[];
   let members: any;
   let service: MembershipBillingService;
 
@@ -46,7 +48,7 @@ describe('Household membership access', () => {
     config = proposedBillingConfiguration();
     config.autoBlockEnabled = true;
     config.activation = { migrationReviewed: true };
-    const people: any[] = [titular, carga];
+    people = [{ ...titular }, { ...carga }];
     members = {
       findById: jest.fn((id: string) => query(people.find((person) => person._id === String(id)))),
       find: jest.fn((filter: { titularId: string }) =>
@@ -99,5 +101,17 @@ describe('Household membership access', () => {
       householdHasOverdueDues: true,
       financiallyRestricted: false,
     });
+  });
+
+  it('bills an admin household without restricting its titular or charges for overdue dues', async () => {
+    people[0].role = 'admin';
+
+    const titularAccess = await service.assessHouseholdFinancialAccess(titular._id);
+    const cargaAccess = await service.assessHouseholdFinancialAccess(carga._id);
+
+    expect(titularAccess).toMatchObject({ exempt: true, householdHasOverdueDues: true, financiallyRestricted: false });
+    expect(cargaAccess).toMatchObject({ exempt: true, householdHasOverdueDues: true, financiallyRestricted: false });
+    expect(reservationPermissions(people[1], cargaAccess).canReserve).toBe(true);
+    expect(reservationPermissions({ ...people[1], updatePayment: false }, cargaAccess).canReserve).toBe(false);
   });
 });

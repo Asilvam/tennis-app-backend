@@ -277,7 +277,7 @@ export function assertCompleteFamilyPayment(
     )
   )
     throw new ConflictException(
-      'El pago debe incluir todas las cuotas pendientes del titular y sus cargas activas hasta el mes actual.',
+      'El pago debe incluir todas las cuotas pendientes del titular y sus cargas activas hasta el mes elegido.',
     );
 }
 
@@ -327,6 +327,7 @@ export function reservationPermissions(
   member: BillingMember,
   financial?: {
     financiallyRestricted: boolean;
+    exempt?: boolean;
     hasOverdueDues?: boolean;
     householdHasOverdueDues?: boolean;
     overduePeriods: string[];
@@ -336,7 +337,7 @@ export function reservationPermissions(
   },
   startReview = false,
 ) {
-  const exempt = member.role === 'admin';
+  const exempt = member.role === 'admin' || financial?.exempt === true;
   const manual = member.updatePayment === false;
   const hasOverdueDues = financial?.householdHasOverdueDues ?? financial?.hasOverdueDues === true;
   const restricted =

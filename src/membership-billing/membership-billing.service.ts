@@ -298,7 +298,7 @@ export class MembershipBillingService {
       throw new ConflictException('El grupo familiar no tiene un titular activo.');
     const cargas = await this.members
       .find({ titularId, partnerType: { $in: ['Carga', 'Familiar'] } })
-      .select('_id statePlayer')
+      .select('_id statePlayer billingStartPeriod +billingPeriods')
       .session(session)
       .lean()
       .exec();
@@ -319,8 +319,20 @@ export class MembershipBillingService {
       .session(session)
       .lean()
       .exec();
+    const through = selected.map((row) => row.period).sort().at(-1);
+    for (const person of [titular, ...cargas.filter((row) => row.statePlayer)]) {
+      if (!person.billingStartPeriod)
+        throw new ConflictException('El grupo familiar tiene un inicio de mensualidades pendiente de aprobación.');
+      if (person.billingStartPeriod > through) continue;
+      if (periodsBetween(person.billingStartPeriod, through).some(
+        (period) => isBillablePeriod(person, period) &&
+          !all.some((row) => String(row.beneficiaryId) === String(person._id) && row.period === period),
+      ))
+        throw new ConflictException('Faltan cuotas del titular o sus cargas hasta el mes elegido. Genera las cuotas antes de cobrar.');
+    }
     const amount = assertPaymentSelection(selected as BillingDue[], all as BillingDue[], now);
-    assertCompleteFamilyPayment(selected as BillingDue[], all as BillingDue[], monthAt(now));
+    assertCompleteFamilyPayment(selected as BillingDue[], all as BillingDue[],
+      through > monthAt(now) ? through : monthAt(now));
     return {
       amount,
       currency: 'CLP',
@@ -431,6 +443,9 @@ export class MembershipBillingService {
     );
     const own =
       assessments[household.findIndex((person) => String(person._id) === String(actor._id))];
+    const adminHousehold = household.some(
+      (person) => person.partnerType === 'Titular' && person.role === 'admin',
+    );
     const householdHasOverdueDues = assessments.some(
       (assessment) => assessment.accountActive && assessment.hasOverdueDues,
     );
@@ -440,9 +455,11 @@ export class MembershipBillingService {
 
     return {
       ...own,
+      exempt: own.exempt || adminHousehold,
       financiallyRestricted:
         actor.statePlayer &&
         config.autoBlockEnabled &&
+        !adminHousehold &&
         actor.role !== 'admin' &&
         (householdHasOverdueDues || householdBillingReviewRequired),
       householdHasOverdueDues,
