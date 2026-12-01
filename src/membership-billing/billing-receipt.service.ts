@@ -7,24 +7,8 @@ import { Register } from '../register/entities/register.entity';
 import { MembershipPayment } from './entities/membership-payment.entity';
 import { BillingPortalService } from './billing-portal.service';
 
-const escape = (value: unknown) =>
-  String(value ?? '').replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;',
-      })[character],
-  );
-const money = (amount: number) =>
-  new Intl.NumberFormat('es-CL', {
-    style: 'currency',
-    currency: 'CLP',
-    maximumFractionDigits: 0,
-  }).format(amount);
+import { buildMembershipReceiptEmail } from '../email/templates/membership-email.templates';
+
 const paymentDate = (date?: Date) =>
   date
     ? new Intl.DateTimeFormat('es-CL', {
@@ -37,7 +21,7 @@ const paymentDate = (date?: Date) =>
 const methods = {
   MERCADO_PAGO: 'Mercado Pago',
   BANK_TRANSFER: 'Transferencia bancaria',
-  BANK_DEPOSIT: 'Deposito bancario',
+  BANK_DEPOSIT: 'Depósito bancario',
   CASH: 'Efectivo',
 };
 
@@ -113,22 +97,19 @@ export class BillingReceiptService {
       )
       .exec();
     if (!claimed) return;
-    const rows = payment.allocations
-      .map((row) => {
-        const beneficiary = beneficiaries.find(
-          (person) => String(person._id) === String(row.beneficiaryId),
-        );
-        return `<li>${escape(beneficiary?.namePlayer || row.beneficiaryName)}: ${escape(row.period)} - ${money(row.amount)}</li>`;
-      })
-      .join('');
-    const html = `<p>Hola ${escape(holder.namePlayer)},</p><p>Confirmamos tu pago de mensualidades.</p>
-      <p><strong>Monto:</strong> ${money(payment.amount)}<br>
-      <strong>Medio:</strong> ${escape(methods[payment.method])}<br>
-      <strong>Fecha:</strong> ${escape(paymentDate(payment.paidAt))}<br>
-      <strong>Comprobante:</strong> ${escape(payment.publicReference)}</p>
-      <p>Meses y beneficiarios pagados:</p><ul>${rows}</ul>
-      ${canReserve ? '<p>Tu cuenta esta habilitada para reservar nuevamente.</p>' : ''}
-      <p>Club de Tenis Quintero</p>`;
+    const html = buildMembershipReceiptEmail({
+      name: holder.namePlayer,
+      amount: payment.amount,
+      method: methods[payment.method],
+      date: paymentDate(payment.paidAt),
+      reference: payment.publicReference,
+      canReserve,
+      allocations: payment.allocations.map((row) => ({
+        name: beneficiaries.find((person) => String(person._id) === String(row.beneficiaryId))?.namePlayer || row.beneficiaryName,
+        period: row.period,
+        amount: row.amount,
+      })),
+    });
     try {
       await this.email.sendEmail(
         {
