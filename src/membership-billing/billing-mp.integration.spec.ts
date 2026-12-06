@@ -508,6 +508,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
             method: 'CASH',
             dueIds: ids,
             amount,
+            payerMemberId: own,
             payerName: 'Fixture',
             verified: true,
             receivedDate: '2026-11-06',

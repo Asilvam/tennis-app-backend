@@ -11,7 +11,9 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AdminGuard } from '../auth/guards/admin.guard';
 import { InternalApiKeyGuard } from '../auth/guards/internal-api-key.guard';
+import { BillingAdminEnabledGuard } from './billing-admin.guard';
 import { MembershipMpService } from './billing-mp.service';
 import { SelectMembershipDuesDto } from './dto/select-membership-dues.dto';
 import { MembershipPaymentEventDto } from './dto/membership-mp.dto';
@@ -41,6 +43,15 @@ export class MembershipMpController {
   @UseGuards(JwtAuthGuard)
   reconcile(@Req() request: { user: { email: string } }, @Param('reference') reference: string) {
     return this.mp.reconcile(request.user.email, reference);
+  }
+
+  @Post('admin/payments/:reference/reconcile')
+  @UseGuards(JwtAuthGuard, AdminGuard, BillingAdminEnabledGuard)
+  reconcileAdmin(
+    @Req() request: { user: { email: string } },
+    @Param('reference') reference: string,
+  ) {
+    return this.mp.reconcileAdmin(request.user.email, reference);
   }
 
   @Post('internal/mercado-pago')

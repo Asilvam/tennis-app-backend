@@ -333,6 +333,28 @@ export class MembershipMpService {
     return this.state(email, reference);
   }
 
+  async reconcileAdmin(email: string, reference: string) {
+    const actor = await this.actor(email);
+    if (actor.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
+    this.reference(reference);
+    const filter = { publicReference: reference, method: 'MERCADO_PAGO' };
+    const payment = await this.payments.findOne(filter).lean();
+    if (!payment) throw new NotFoundException('Intento de pago no encontrado.');
+    if (payment.status !== 'PENDING') return { status: payment.status };
+
+    const { collectorId } = await this.configuration();
+    if (collectorId !== payment.checkout?.expectedCollectorId)
+      throw new ServiceUnavailableException('La cuenta de Mercado Pago no coincide con el intento.');
+    try {
+      await this.requestReconciliation(reference);
+    } catch {
+      throw new ServiceUnavailableException('No se pudo verificar el intento con Mercado Pago.');
+    }
+    const updated = await this.payments.findOne(filter).lean();
+    if (!updated) throw new NotFoundException('Intento de pago no encontrado.');
+    return { status: updated.status };
+  }
+
   // Internal worker only: evidence still comes from the authenticated payment service.
   async reconcileForBilling(reference: string) {
     this.reference(reference);
