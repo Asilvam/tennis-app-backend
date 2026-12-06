@@ -16,6 +16,8 @@ import {
   BILLING_TIMEZONE,
 } from './billing.types';
 
+export const ADMIN_ADVANCE_MONTHS = 12;
+
 export function assertPeriod(period: string): void {
   if (typeof period !== 'string' || !/^[2-9]\d{3}-(0[1-9]|1[0-2])$/.test(period)) {
     throw new BadRequestException('El periodo debe tener formato YYYY-MM.');
@@ -49,11 +51,11 @@ export function addMonths(period: string, months: number): string {
 
 export function assertPaymentPeriod(period: string, now: Date, role: string): void {
   assertPeriod(period);
-  const latest = addMonths(monthAt(now), role === 'admin' ? 3 : 0);
+  const latest = addMonths(monthAt(now), role === 'admin' ? ADMIN_ADVANCE_MONTHS : 0);
   if (period > latest)
     throw new BadRequestException(
       role === 'admin'
-        ? 'Solo puedes adelantar tres meses ademas del actual.'
+        ? 'Solo puedes adelantar 12 meses ademas del actual.'
         : 'Solo puedes pagar mensualidades atrasadas y del mes actual.',
     );
 }
@@ -233,7 +235,7 @@ export function assertPaymentSelection(
     throw new ConflictException('Una cuota seleccionada ya fue pagada.');
   if (new Set(selected.map((item) => item.pricingMode)).size !== 1)
     throw new BadRequestException('No se pueden mezclar cuotas de prueba con cuotas generales.');
-  const latest = addMonths(monthAt(now), 3);
+  const latest = addMonths(monthAt(now), ADMIN_ADVANCE_MONTHS);
   const beneficiaries = [...new Set(selected.map((item) => String(item.beneficiaryId)))];
   for (const id of beneficiaries) {
     const rows = selected.filter((item) => String(item.beneficiaryId) === id);

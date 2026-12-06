@@ -845,10 +845,9 @@ export class BillingAdminService {
       throw new BadRequestException('Debes verificar la recepcion del pago completo.');
     assertAmount(input.amount);
     const payerName = input.payerName?.trim();
-    const reference = input.reference?.trim();
+    const reference = input.reference?.trim() || undefined;
     const cash = input.method === 'CASH';
-    if (!payerName || (!cash && !reference))
-      throw new BadRequestException('Indica pagador y referencia bancaria cuando corresponda.');
+    if (!payerName) throw new BadRequestException('Indica el pagador.');
     if (cash && (input.reference !== undefined || input.matchingReferenceVerified === true))
       throw new BadRequestException(
         'El efectivo utiliza un folio interno, no una referencia bancaria.',
@@ -898,19 +897,20 @@ export class BillingAdminService {
         throw new BadRequestException(
           'El monto debe coincidir exactamente con las cuotas completas seleccionadas.',
         );
-      const matchingPayment = cash
-        ? null
-        : await this.payments
-            .findOne({
-              status: 'CONFIRMED',
-              method: { $in: ['BANK_TRANSFER', 'BANK_DEPOSIT'] },
-              amount: quote.amount,
-              'bank.reference': reference,
-              'bank.receivedAt': paid.toJSDate(),
-            })
-            .session(session)
-            .lean()
-            .exec();
+      const matchingPayment =
+        cash || !reference
+          ? null
+          : await this.payments
+              .findOne({
+                status: 'CONFIRMED',
+                method: { $in: ['BANK_TRANSFER', 'BANK_DEPOSIT'] },
+                amount: quote.amount,
+                'bank.reference': reference,
+                'bank.receivedAt': paid.toJSDate(),
+              })
+              .session(session)
+              .lean()
+              .exec();
       if (matchingPayment && input.matchingReferenceVerified !== true)
         throw new ConflictException({
           code: 'BANK_REFERENCE_REVIEW',
@@ -959,7 +959,7 @@ export class BillingAdminService {
                     receivedAt: paid.toJSDate(),
                   },
                 }
-              : { bank: { reference, receivedAt: paid.toJSDate() } }),
+              : { bank: { ...(reference ? { reference } : {}), receivedAt: paid.toJSDate() } }),
             paidAt: paid.toJSDate(),
             confirmedAt: now,
             notes: canonical.notes,

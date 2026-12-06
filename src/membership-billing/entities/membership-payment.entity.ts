@@ -248,10 +248,10 @@ MembershipPaymentSchema.pre('validate', function () {
           'cash',
           'Cash confirmation requires a receipt, effective date and responsible admin.',
         );
-    } else if (!this.registeredBy || !this.bank?.reference?.trim() || !this.bank?.receivedAt) {
+    } else if (!this.registeredBy || !this.bank?.receivedAt) {
       this.invalidate(
         'bank',
-        'Bank confirmation requires a reference, effective date and responsible admin.',
+        'Bank confirmation requires an effective date and responsible admin.',
       );
     }
   }

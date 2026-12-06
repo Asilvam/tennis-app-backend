@@ -9,6 +9,7 @@ import { Register, RegisterSchema } from '../register/entities/register.entity';
 import { AuditLog, AuditLogSchema } from '../audit-log/entities/audit-log.entity';
 import { MembershipBillingService } from './membership-billing.service';
 import { proposedBillingConfiguration } from './billing.types';
+import { periodsBetween } from './billing.policy';
 
 const uri = process.env.BILLING_TEST_MONGO_URI;
 (uri ? describe : describe.skip)(
@@ -126,14 +127,14 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         dues.create({ ...existing, _id: new mongoose.Types.ObjectId() }),
       ).rejects.toMatchObject({ code: 11000 });
     });
-    it('allows admins current+3 only, and rejects paying a later month without earlier ones', async () => {
+    it('allows admins current+12 only, and rejects paying a later month without earlier ones', async () => {
       await members.updateOne({ _id: titularId }, { $set: { role: 'admin' } });
-      const rows = await service.prepareDues(titularId, titularId, '2027-01');
-      expect(rows.map((row) => row.period)).toEqual(['2026-10', '2026-11', '2026-12', '2027-01']);
-      await expect(service.prepareDues(titularId, titularId, '2027-02')).rejects.toMatchObject({
+      const rows = await service.prepareDues(titularId, titularId, '2027-10');
+      expect(rows.map((row) => row.period)).toEqual(periodsBetween('2026-10', '2027-10'));
+      await expect(service.prepareDues(titularId, titularId, '2027-11')).rejects.toMatchObject({
         status: 400,
       });
-      await expect(service.quote(titularId, [String(rows[3]._id)])).rejects.toMatchObject({
+      await expect(service.quote(titularId, [String(rows[12]._id)])).rejects.toMatchObject({
         status: 409,
       });
       expect(
@@ -141,7 +142,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
           titularId,
           rows.map((row) => String(row._id)),
         ),
-      ).toMatchObject({ amount: 720 });
+      ).toMatchObject({ amount: 2340 });
     });
     it('rejects member advance generation and quotes even when an admin prepared the dues', async () => {
       await expect(service.prepareDues(titularId, titularId, '2026-11')).rejects.toMatchObject({

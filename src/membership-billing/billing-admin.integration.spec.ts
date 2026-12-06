@@ -362,12 +362,22 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         { verified: false },
         { receivedDate: '2026-10-18' },
         { receivedDate: '2026-02-30' },
-        { reference: '  ' },
         { method: 'MERCADO_PAGO' },
       ])
         expect((await call('payments', { ...body, ...change })).status).toBe(400);
       expect(await payments.countDocuments()).toBe(0);
       expect(await dues.countDocuments({ status: 'PAID' })).toBe(0);
+    });
+    it.each([
+      ['omitted', undefined],
+      ['blank', '   '],
+    ] as const)('accepts bank payment with %s reference', async (_label, reference) => {
+      const body = await draft({ reference });
+      const response = await call('payments', body);
+      expect(response.status).toBe(201);
+      const saved = await payments.findById(response.body.id).lean();
+      expect(saved?.bank?.reference).toBeUndefined();
+      expect(saved?.bank?.receivedAt).toBeInstanceOf(Date);
     });
     it('deduplicates the same confirmed request and rejects a changed body on the same key', async () => {
       const body = await draft();

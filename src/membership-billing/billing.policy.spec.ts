@@ -181,9 +181,9 @@ describe('Membership billing rules (no network or database)', () => {
         'Solo puedes pagar mensualidades atrasadas y del mes actual.',
       );
   });
-  it('retains three future months for admins and applies the Chilean month boundary', () => {
-    expect(() => assertPaymentPeriod('2027-01', october, 'admin')).not.toThrow();
-    expect(() => assertPaymentPeriod('2027-02', october, 'admin')).toThrow();
+  it('retains twelve future months for admins and applies the Chilean month boundary', () => {
+    expect(() => assertPaymentPeriod('2027-10', october, 'admin')).not.toThrow();
+    expect(() => assertPaymentPeriod('2027-11', october, 'admin')).toThrow();
     expect(() =>
       assertPaymentPeriod('2026-11', new Date('2026-11-01T02:59:59Z'), 'user'),
     ).toThrow();
@@ -278,14 +278,14 @@ describe('Membership billing rules (no network or database)', () => {
     ).toThrow();
     expect(() => assertCanManage(member({ statePlayer: false, role: 'admin' }), carga)).toThrow();
   });
-  it('accepts current month plus three future months, rejecting a rolling fourth advance', () => {
-    const rows = periodsBetween('2026-10', '2027-01').map((period) => due(period));
-    expect(assertPaymentSelection(rows, rows, october)).toBe(72000);
-    const february = due('2027-02');
+  it('accepts current month plus twelve future months, rejecting a thirteenth advance', () => {
+    const rows = periodsBetween('2026-10', '2027-10').map((period) => due(period));
+    expect(assertPaymentSelection(rows, rows, october)).toBe(234000);
+    const november = due('2027-11');
     expect(() =>
       assertPaymentSelection(
-        [february],
-        [...rows.map((row) => ({ ...row, status: 'PAID' as const })), february],
+        [november],
+        [...rows.map((row) => ({ ...row, status: 'PAID' as const })), november],
         october,
       ),
     ).toThrow();

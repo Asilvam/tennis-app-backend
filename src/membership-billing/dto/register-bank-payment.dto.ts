@@ -22,7 +22,12 @@ export class RegisterBankPaymentDto extends SelectMembershipDuesDto {
   @IsString() @MinLength(1) @MaxLength(140) payerName: string;
   @IsMongoId() payerMemberId: string;
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) receivedDate: string;
-  @ValidateIf((input) => input.method !== 'CASH' || input.reference !== undefined)
+  @ValidateIf(
+    (input) =>
+      input.reference !== undefined &&
+      input.reference !== null &&
+      !(typeof input.reference === 'string' && !input.reference.trim()),
+  )
   @IsString()
   @MinLength(1)
   @MaxLength(120)

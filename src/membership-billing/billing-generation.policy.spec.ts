@@ -46,7 +46,7 @@ describe('Explicit billing range and automatic initial audit reason', () => {
       ).total,
     ).toBe(20000);
   });
-  it.each(['2027-02', '2026-09', '2026-13', null])(
+  it.each(['2027-11', '2026-09', '2026-13', null])(
     'rejects an invalid initial upper bound: %s',
     (through) => {
       expect(() =>

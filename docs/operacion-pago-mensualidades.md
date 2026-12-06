@@ -48,7 +48,7 @@ emitir una boleta tributaria.
 | Abonos | No hay pagos parciales de una cuota |
 | Orden | Primero los meses impagos mas antiguos de cada beneficiario |
 | Socio | Atrasados y mes actual; sin meses futuros en el portal |
-| Administracion | Atrasados, actual y hasta tres meses adicionales futuros |
+| Administracion | Atrasados, actual y hasta 12 meses adicionales futuros |
 | Inicio del sistema propuesto | Octubre de 2026; no se inventa deuda anterior |
 | Plazo | Hasta el dia 5 del mes siguiente inclusive |
 | Vencimiento tecnico | Dia 6 a las 00:00 en `America/Santiago` |
@@ -167,8 +167,8 @@ y lo registra desde el detalle del socio o la vista global.
 
 | Medio | Codigo | Evidencia propia |
 | --- | --- | --- |
-| Transferencia electronica | `BANK_TRANSFER` | Referencia bancaria y fecha efectiva |
-| Deposito bancario | `BANK_DEPOSIT` | Referencia del deposito y fecha efectiva |
+| Transferencia electronica | `BANK_TRANSFER` | Referencia bancaria opcional y fecha efectiva |
+| Deposito bancario | `BANK_DEPOSIT` | Referencia del deposito opcional y fecha efectiva |
 | Efectivo | `CASH` | Folio `CTQ-...` generado por backend, fecha y administrador receptor |
 | Pago en linea | `MERCADO_PAGO` | ID y evidencia del proveedor; no se registra como pago manual |
 

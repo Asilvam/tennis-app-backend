@@ -6,6 +6,7 @@ import { MembershipBillingConfigSchema } from './entities/membership-billing-con
 import { proposedBillingConfiguration } from './billing.types';
 import { dueAt } from './billing.policy';
 import { SelectMembershipDuesDto } from './dto/select-membership-dues.dto';
+import { RegisterBankPaymentDto } from './dto/register-bank-payment.dto';
 
 const Due = model('BillingSchemaDueTest', MembershipDueSchema);
 const Payment = model('BillingSchemaPaymentTest', MembershipPaymentSchema);
@@ -143,7 +144,7 @@ describe('Membership schemas (validation only; no connection)', () => {
       }).validate(),
     ).resolves.toBeUndefined();
   });
-  it('requires bank reference and responsible admin for manual confirmation', async () => {
+  it('allows a missing bank reference but requires the effective date and responsible admin', async () => {
     const data = {
       ...payment(),
       method: 'BANK_TRANSFER',
@@ -152,6 +153,13 @@ describe('Membership schemas (validation only; no connection)', () => {
       confirmedAt: new Date(),
     };
     await expect(new Payment(data).validate()).rejects.toThrow();
+    await expect(
+      new Payment({
+        ...data,
+        registeredBy: id,
+        bank: { receivedAt: new Date() },
+      }).validate(),
+    ).resolves.toBeUndefined();
     await expect(
       new Payment({
         ...data,
@@ -236,5 +244,30 @@ describe('Membership schemas (validation only; no connection)', () => {
         Object.assign(new SelectMembershipDuesDto(), { dueIds: [String(id), String(id)] }),
       ),
     ).not.toHaveLength(0);
+  });
+  it('accepts absent and blank bank references but enforces the maximum length', async () => {
+    const base = {
+      dueIds: [String(id)],
+      method: 'BANK_TRANSFER' as const,
+      amount: 18000,
+      payerName: 'usuario test 1',
+      payerMemberId: String(id),
+      receivedDate: '2026-10-16',
+      verified: true,
+    };
+    for (const reference of [undefined, '', '   ']) {
+      const input = Object.assign(
+        new RegisterBankPaymentDto(),
+        base,
+        reference === undefined ? {} : { reference },
+      );
+      const errors = await validate(input, { whitelist: true, forbidNonWhitelisted: true });
+      expect(errors.find((error) => error.property === 'reference')).toBeUndefined();
+    }
+    const tooLong = Object.assign(new RegisterBankPaymentDto(), base, {
+      reference: 'x'.repeat(121),
+    });
+    const errors = await validate(tooLong);
+    expect(errors.find((error) => error.property === 'reference')).toBeDefined();
   });
 });

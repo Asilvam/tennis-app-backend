@@ -20,6 +20,7 @@ import {
   BILLING_CONFIG_KEY,
 } from './billing.types';
 import {
+  ADMIN_ADVANCE_MONTHS,
   addMonths,
   assertBillingStart,
   assertCanManage,
@@ -173,8 +174,8 @@ export class MembershipBillingService {
     const now = this.clock();
     const through = throughPeriod || monthAt(now);
     assertPeriod(through);
-    if (through > addMonths(monthAt(now), 3))
-      throw new BadRequestException('Solo puedes adelantar tres meses ademas del actual.');
+    if (through > addMonths(monthAt(now), ADMIN_ADVANCE_MONTHS))
+      throw new BadRequestException('Solo puedes adelantar 12 meses ademas del actual.');
     return this.dues.db.transaction((session) =>
       this.prepareDuesInSession(actorId, beneficiaryId, through, session, now),
     );
