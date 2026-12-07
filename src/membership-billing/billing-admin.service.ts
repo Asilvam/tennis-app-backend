@@ -109,40 +109,32 @@ export class BillingAdminService {
     await this.admin(email);
     const config = await this.config();
     const escaped = (query.search || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const filter = escaped
-      ? {
+    const filter = {
+      partnerType: { $nin: ['Carga', 'Familiar'] },
+      ...(escaped ? {
           $or: [
             { namePlayer: { $regex: escaped, $options: 'i' } },
             { email: { $regex: escaped, $options: 'i' } },
           ],
-        }
-      : {};
+        } : {}),
+    };
     const page = query.page || 1;
-    const [rows, total] = await Promise.all([
-      this.members
+    const rows = await this.members
         .find(filter)
         .select(
           'namePlayer email partnerType titularId statePlayer billingStartPeriod +billingClosure',
         )
         .sort({ namePlayer: 1, _id: 1 })
-        .skip((page - 1) * 20)
-        .limit(20)
         .lean()
-        .exec(),
-      this.members.countDocuments(filter).exec(),
-    ]);
+        .exec();
     const period = query.period || monthAt(this.clock());
     const dues = await this.dues
       .find({ beneficiaryId: { $in: rows.map((row) => row._id) }, period })
       .lean()
       .exec();
-    return {
-      page,
-      pageSize: 20,
-      total,
-      period,
-      items: rows.map((row) => {
-        const due = dues.find((item) => String(item.beneficiaryId) === String(row._id));
+    const duesByMember = new Map(dues.map(due => [String(due.beneficiaryId), due]));
+    const items = rows.map((row) => {
+        const due = duesByMember.get(String(row._id));
         const validType = ['Titular', 'Carga', 'Familiar'].includes(row.partnerType);
         const enrolled = Boolean(
           validType && row.billingStartPeriod && row.billingStartPeriod <= period,
@@ -159,7 +151,9 @@ export class BillingAdminService {
             !row.statePlayer && row.billingClosure?.reason === 'THREE_CONSECUTIVE_OVERDUE',
           ),
           enrolled,
-          status: due?.status || (enrolled ? 'NOT_GENERATED' : 'NOT_ENROLLED'),
+          status: !row.statePlayer && due?.status === 'OPEN'
+            ? 'INACTIVE'
+            : due?.status || (enrolled ? 'NOT_GENERATED' : 'NOT_ENROLLED'),
           amount: due?.amount ?? estimatedAmount,
           pricingMode:
             due?.pricingMode ||
@@ -167,7 +161,15 @@ export class BillingAdminService {
               ? 'TEST'
               : 'STANDARD'),
         };
-      }),
+      }).filter(item => !query.dueStatus || item.status === query.dueStatus);
+    const order: Record<string, number> = { OPEN: 0, PAID: 1, NOT_GENERATED: 2, NOT_ENROLLED: 3 };
+    items.sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4));
+    return {
+      page,
+      pageSize: 20,
+      total: items.length,
+      period,
+      items: items.slice((page - 1) * 20, page * 20),
     };
   }
 

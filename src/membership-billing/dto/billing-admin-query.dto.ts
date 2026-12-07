@@ -28,6 +28,9 @@ export class BillingAdminQueryDto {
   })
   status?: string;
   @IsOptional()
+  @IsEnum({ OPEN: 'OPEN', PAID: 'PAID', NOT_GENERATED: 'NOT_GENERATED', NOT_ENROLLED: 'NOT_ENROLLED', INACTIVE: 'INACTIVE', VOID: 'VOID', ARCHIVED: 'ARCHIVED' })
+  dueStatus?: string;
+  @IsOptional()
   @IsEnum({
     BANK_TRANSFER: 'BANK_TRANSFER',
     BANK_DEPOSIT: 'BANK_DEPOSIT',
