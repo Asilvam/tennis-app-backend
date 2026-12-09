@@ -37,8 +37,21 @@ describe('CourtReserveService audit identity', () => {
       { acquire: jest.fn().mockResolvedValue({}), confirm: jest.fn().mockResolvedValue(true) } as any,
     );
 
-    return { service, auditLogService };
+    return { service, auditLogService, courtReserveModel };
   }
+
+  it.each([
+    { isBlockedByAdmin: true, blockedMotive: '' },
+    { isBlockedByAdmin: false, blockedMotive: 'Campeonato' },
+  ])('skips cancellation mail for administrative events (%j)', async (event) => {
+    const { service, courtReserveModel } = createService();
+    courtReserveModel.findOne().exec.mockResolvedValue({ ...reservation, ...event, isVisit: true });
+    const lookup = jest.spyOn(service, 'findOneEmail');
+
+    await service.sendEmailRemove(reservation.idCourtReserve);
+
+    expect(lookup).not.toHaveBeenCalled();
+  });
 
   it.each([
     ['admin', 'ADMIN', 'Admin Bulk Operation', 'admin@example.com'],

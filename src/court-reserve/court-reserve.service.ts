@@ -1098,6 +1098,7 @@ export class CourtReserveService {
 
   async sendEmailRemove(idCourtReserve: string, reason?: string): Promise<void> {
     const courtReserve = await this.getCourtReserveById(idCourtReserve);
+    if (courtReserve.isBlockedByAdmin || courtReserve.blockedMotive?.trim()) return;
 
     const formatDate = (iso: string) => DateTime.fromISO(iso).toFormat('dd-MM-yyyy');
     const courtNumber = courtReserve.court.replace('Cancha ', '');
