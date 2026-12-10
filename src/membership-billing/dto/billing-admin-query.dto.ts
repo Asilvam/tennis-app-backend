@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsEnum,
+  IsIn,
   IsInt,
   IsMongoId,
   IsOptional,
@@ -16,6 +17,7 @@ export class BillingAdminQueryDto {
   @IsOptional() @IsString() @MaxLength(100) search?: string;
   @IsOptional() @Matches(/^[2-9]\d{3}-(0[1-9]|1[0-2])$/) period?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100000) page = 1;
+  @IsOptional() @Type(() => Number) @IsIn([25, 50, 100]) pageSize?: number;
   @IsOptional() @IsMongoId() beneficiaryId?: string;
   @IsOptional()
   @IsEnum({

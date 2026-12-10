@@ -119,6 +119,7 @@ export class BillingAdminService {
         } : {}),
     };
     const page = query.page || 1;
+    const pageSize = query.pageSize ?? 20;
     const rows = await this.members
         .find(filter)
         .select(
@@ -166,10 +167,10 @@ export class BillingAdminService {
     items.sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4));
     return {
       page,
-      pageSize: 20,
+      pageSize,
       total: items.length,
       period,
-      items: items.slice((page - 1) * 20, page * 20),
+      items: items.slice((page - 1) * pageSize, page * pageSize),
     };
   }
 
@@ -1132,12 +1133,13 @@ export class BillingAdminService {
     if (query.method) filter.method = query.method;
     if (query.status) filter.status = query.status;
     const page = query.page || 1;
+    const pageSize = query.pageSize ?? 20;
     const [items, total] = await Promise.all([
       this.payments
         .find(filter)
         .sort({ createdAt: -1, _id: -1 })
-        .skip((page - 1) * 20)
-        .limit(20)
+        .skip((page - 1) * pageSize)
+        .limit(pageSize)
         .lean()
         .exec(),
       this.payments.countDocuments(filter).exec(),
@@ -1161,7 +1163,7 @@ export class BillingAdminService {
       names.find((person) => String(person._id) === String(id))?.namePlayer || 'Socio';
     return {
       page,
-      pageSize: 20,
+      pageSize,
       total,
       items: items.map((item) => ({
         id: String(item._id),
