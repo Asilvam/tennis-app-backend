@@ -36,8 +36,14 @@ export class TournamentEnrollment {
   @Prop({ type: PaymentSchema, required: true }) payment: EnrollmentPayment;
   @Prop({ required: true }) rulesAcceptedAt: Date;
   @Prop() expiresAt?: Date;
+  @Prop() promotedAt?: Date;
+  @Prop() expiredAt?: Date;
+  @Prop() cancelledAt?: Date;
+  @Prop({ type: MongoSchema.Types.ObjectId }) cancelledBy?: Types.ObjectId;
+  @Prop() cancellationReason?: string;
 }
 export const TournamentEnrollmentSchema = SchemaFactory.createForClass(TournamentEnrollment);
+TournamentEnrollmentSchema.index({ tournamentId: 1, status: 1, expiresAt: 1 });
 TournamentEnrollmentSchema.index({ publicReference: 1 }, { unique: true });
 TournamentEnrollmentSchema.index({ tournamentId: 1, status: 1, createdAt: 1 });
 TournamentEnrollmentSchema.index({ 'payment.paymentId': 1 }, { unique: true, partialFilterExpression: { 'payment.paymentId': { $type: 'string', $gt: '' } } });

@@ -33,13 +33,61 @@ export class TournamentEnrollmentService {
           $or: [{ 'participants.email': { $in: emails } }, { 'participants.memberId': { $in: memberIds } }],
         }).session(session);
         if (duplicate) throw new ConflictException('Ya existe una inscripción para uno de los participantes.');
+        await this.promoteWaiting(id, locked.capacity, locked.registration.paymentDeadlineMinutes, session);
         const occupied = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE' }).session(session);
         const status = occupied < locked.capacity ? 'ACTIVE' : 'WAITLISTED';
         const [created] = await this.enrollments.create([{
           ...prepared, publicReference: 'tournament-' + randomUUID(), status,
+          expiresAt: status === 'ACTIVE' && prepared.payment.amount > 0 ? this.deadline(locked.registration.paymentDeadlineMinutes) : undefined,
         }], { session });
         return { id: String(created._id), publicReference: created.publicReference, status,
           payment: { amount: created.payment.amount, currency: created.payment.currency, status: created.payment.status } };
+      });
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  private deadline(minutes = 1440): Date {
+    return new Date(Date.now() + minutes * 60_000);
+  }
+
+  private async promoteWaiting(id: string, capacity: number, minutes: number, session: ClientSession) {
+    const occupied = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE' }).session(session);
+    const available = capacity - occupied;
+    if (available <= 0) return [];
+    const waiting = await this.enrollments.find({ tournamentId: id, status: 'WAITLISTED' })
+      .sort({ createdAt: 1, _id: 1 }).limit(available).session(session).exec();
+    for (const entry of waiting) {
+      entry.status = 'ACTIVE';
+      entry.promotedAt = new Date();
+      entry.expiresAt = entry.payment.amount > 0 ? this.deadline(minutes) : undefined;
+      await entry.save({ session });
+    }
+    return waiting.map(entry => String(entry._id));
+  }
+
+  // Invoked by the future maintenance scheduler. Mercado Pago is excluded
+  // until reconciliation can establish that no payment is in flight.
+  async expireUnpaid(id: string) {
+    if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
+    const session = await this.tournaments.db.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        const tournament = await this.tournaments.findOneAndUpdate(
+          { _id: id, published: true }, { $inc: { __v: 1 } }, { session, new: true },
+        ).exec();
+        if (!tournament) throw new NotFoundException('Campeonato no encontrado.');
+        const now = new Date();
+        const expired = await this.enrollments.updateMany({
+          tournamentId: id, status: 'ACTIVE', expiresAt: { $lte: now },
+          'payment.status': 'PENDING', 'payment.method': 'BANK_TRANSFER',
+          'payment.bankReference': { $exists: false },
+        }, { $set: { status: 'EXPIRED', expiredAt: now } }, { session });
+        const promoted = registrationOpen(tournament.published, tournament.registration, now)
+          ? await this.promoteWaiting(id, tournament.capacity, tournament.registration.paymentDeadlineMinutes, session)
+          : [];
+        return { expired: expired.modifiedCount, promoted };
       });
     } finally {
       await session.endSession();

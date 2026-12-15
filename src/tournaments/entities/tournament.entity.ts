@@ -10,6 +10,7 @@ export class TournamentRegistrationConfig {
   @Prop({ default: false }) allowExternal: boolean;
   @Prop() opensAt?: Date;
   @Prop() closesAt?: Date;
+  @Prop({ ...integer(1), default: 1440, max: 43200 }) paymentDeadlineMinutes: number;
   @Prop(integer(0)) memberFee: number;
   @Prop(integer(0)) externalFee: number;
   @Prop({ type: [String], enum: ['MERCADO_PAGO', 'BANK_TRANSFER'], default: [] }) paymentMethods: string[];

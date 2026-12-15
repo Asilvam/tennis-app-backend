@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayUnique, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayUnique, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { TOURNAMENT_FORMATS, TOURNAMENT_MODALITIES, TOURNAMENT_VISIBILITIES, TournamentFormat, TournamentModality, TournamentVisibility } from '../tournament.types';
 
 export class TournamentRegistrationDto {
@@ -7,6 +7,7 @@ export class TournamentRegistrationDto {
   @IsBoolean() allowExternal: boolean;
   @IsOptional() @IsISO8601({ strict: true }) opensAt?: string;
   @IsOptional() @IsISO8601({ strict: true }) closesAt?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(43200) paymentDeadlineMinutes?: number;
   @IsInt() @Min(0) memberFee: number;
   @IsInt() @Min(0) externalFee: number;
   @IsArray() @ArrayUnique() @IsIn(['MERCADO_PAGO', 'BANK_TRANSFER'], { each: true })
