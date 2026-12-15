@@ -1,3 +1,5 @@
+import { EmailModule } from '../email/email.module';
+import { TournamentEnrollmentNotificationService } from './tournament-enrollment-notification.service';
 import { TournamentMaintenanceService } from './tournament-maintenance.service';
 import { TournamentPersistenceService } from './tournament-persistence.service';
 import { RegisterModule } from '../register/register.module';
@@ -16,6 +18,7 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
 @Module({
   imports: [
     RegisterModule,
+    EmailModule,
     CloudinaryModule,
     MongooseModule.forFeature([
       { name: Tournament.name, schema: TournamentSchema },
@@ -24,6 +27,6 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
     ]),
   ],
   controllers: [TournamentsAdminController, TournamentsMembersController, TournamentsPublicController],
-  providers: [TournamentMaintenanceService, TournamentPersistenceService, TournamentsService, TournamentPosterService, TournamentEnrollmentService],
+  providers: [TournamentEnrollmentNotificationService, TournamentMaintenanceService, TournamentPersistenceService, TournamentsService, TournamentPosterService, TournamentEnrollmentService],
 })
 export class TournamentsModule {}

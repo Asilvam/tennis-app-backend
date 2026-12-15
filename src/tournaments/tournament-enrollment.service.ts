@@ -1,3 +1,4 @@
+import { TournamentEnrollmentNotificationService } from './tournament-enrollment-notification.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
@@ -14,13 +15,14 @@ export class TournamentEnrollmentService {
     @InjectModel(Tournament.name) private readonly tournaments: Model<Tournament>,
     @InjectModel(TournamentEnrollment.name) private readonly enrollments: Model<TournamentEnrollment>,
     private readonly members: RegisterService,
+    private readonly notifications: TournamentEnrollmentNotificationService,
   ) {}
 
   async create(id: string, dto: CreateEnrollmentDto, actorEmail?: string) {
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
     const session = await this.tournaments.db.startSession();
     try {
-      return await session.withTransaction(async () => {
+      const result = await session.withTransaction(async () => {
         const locked = await this.tournaments.findOneAndUpdate(
           { _id: id, published: true }, { $inc: { __v: 1 } }, { session, new: true },
         ).exec();
@@ -43,6 +45,8 @@ export class TournamentEnrollmentService {
         return { id: String(created._id), publicReference: created.publicReference, status, expiresAt: created.expiresAt,
           payment: { amount: created.payment.amount, currency: created.payment.currency, status: created.payment.status } };
       });
+      await this.notifications.receipt(result.id);
+      return result;
     } finally {
       await session.endSession();
     }
