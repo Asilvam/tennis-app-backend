@@ -94,6 +94,40 @@ export class TournamentEnrollmentService {
     }
   }
 
+  async cancel(email: string, id: string, enrollmentId: string, reason: string) {
+    const admin = await this.members.findOneByEmail(email);
+    if (!admin?.statePlayer || admin.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
+    if (!isObjectIdOrHexString(id) || !isObjectIdOrHexString(enrollmentId))
+      throw new NotFoundException('Inscripción no encontrada.');
+    const session = await this.tournaments.db.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        const tournament = await this.tournaments.findOneAndUpdate(
+          { _id: id }, { $inc: { __v: 1 } }, { session, new: true },
+        ).exec();
+        if (!tournament) throw new NotFoundException('Campeonato no encontrado.');
+        const entry = await this.enrollments.findOne({ _id: enrollmentId, tournamentId: id }).session(session).exec();
+        if (!entry) throw new NotFoundException('Inscripción no encontrada.');
+        if (entry.status === 'CANCELLED') return { status: entry.status, promoted: [] };
+        if (!['ACTIVE', 'WAITLISTED'].includes(entry.status)) throw new ConflictException('La inscripción no está vigente.');
+        if (entry.payment.amount > 0 && (entry.payment.status !== 'PENDING' || entry.payment.method === 'MERCADO_PAGO' || entry.payment.bankReference || entry.payment.paymentId || entry.payment.preferenceId))
+          throw new ConflictException('La inscripción requiere revisión financiera antes de cancelarse.');
+        const now = new Date();
+        entry.status = 'CANCELLED';
+        entry.cancelledAt = now;
+        entry.cancelledBy = admin._id;
+        entry.cancellationReason = reason.trim();
+        await entry.save({ session });
+        const promoted = registrationOpen(tournament.published, tournament.registration, now)
+          ? await this.promoteWaiting(id, tournament.capacity, tournament.registration.paymentDeadlineMinutes, session)
+          : [];
+        return { status: entry.status, promoted };
+      });
+    } finally {
+      await session.endSession();
+    }
+  }
+
   async memberProfile(email: string) {
     const member = await this.members.findOneByEmail(email.trim().toLowerCase());
     if (!member?.statePlayer) throw new ForbiddenException('Se requiere una cuenta activa.');

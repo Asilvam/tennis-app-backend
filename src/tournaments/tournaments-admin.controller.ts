@@ -1,3 +1,5 @@
+import { TournamentEnrollmentService } from './tournament-enrollment.service';
+import { IsString, Matches, MaxLength } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { TournamentPosterService } from './tournament-poster.service';
@@ -7,11 +9,15 @@ import { AdminGuard } from '../auth/guards/admin.guard';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
 import { TournamentsService } from './tournaments.service';
 
+class CancelEnrollmentDto {
+  @IsString() @Matches(/\S/) @MaxLength(500) reason: string;
+}
+
 @Controller('tournaments/admin')
 @UseGuards(JwtAuthGuard, AdminGuard)
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
 export class TournamentsAdminController {
-  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService) {}
+  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService) {}
 
   @Post()
   create(@Req() request: { user: { email: string } }, @Body() dto: CreateTournamentDto) {
@@ -27,6 +33,11 @@ export class TournamentsAdminController {
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
   poster(@Req() request: { user: { email: string } }, @Param('id') id: string, @UploadedFile() file: Express.Multer.File) {
     return this.posters.upload(request.user.email, id, file);
+  }
+
+  @Post(':id/enrollments/:enrollmentId/cancel')
+  cancelEnrollment(@Req() request: { user: { email: string } }, @Param('id') id: string, @Param('enrollmentId') enrollmentId: string, @Body() dto: CancelEnrollmentDto) {
+    return this.enrollments.cancel(request.user.email, id, enrollmentId, dto.reason);
   }
 
   @Post(':id/publish')
