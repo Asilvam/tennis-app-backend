@@ -154,9 +154,7 @@ export class TournamentEnrollmentService {
     if (!registrationOpen(tournament.published, tournament.registration, now))
       throw new BadRequestException('Las inscripciones no están abiertas.');
     if (dto.rulesAccepted !== true) throw new BadRequestException('Debes aceptar el reglamento.');
-    if (tournament.modality === 'TEAMS')
-      throw new BadRequestException('La configuración de equipos aún no está habilitada.');
-    const expected = tournament.modality === 'SINGLES' ? 1 : 2;
+    const expected = tournament.modality === 'SINGLES' ? 1 : tournament.modality === 'DOUBLES' ? 2 : tournament.teamSize;
     if (dto.participants.length !== expected) throw new BadRequestException('Cantidad de participantes incorrecta.');
     const participants = await Promise.all(dto.participants.map(async input => {
       const email = input.email.trim().toLowerCase();
@@ -174,7 +172,7 @@ export class TournamentEnrollmentService {
     }));
     if (actor && !participants.some(p => p.memberId === String(actor._id)))
       throw new BadRequestException('El socio autenticado debe formar parte de la inscripción.');
-    const errors = enrollmentErrors(tournament.modality, tournament.registration, participants, dto.paymentMethod);
+    const errors = enrollmentErrors(tournament.modality, tournament.registration, participants, dto.paymentMethod, tournament.teamSize);
     if (errors.length) throw new BadRequestException(errors);
     const amount = enrollmentAmount(tournament.registration, participants);
     return {

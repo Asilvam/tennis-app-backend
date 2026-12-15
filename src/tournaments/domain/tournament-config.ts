@@ -4,6 +4,8 @@ interface Configuration {
   title: string;
   category: string;
   format: TournamentFormat;
+  modality?: string;
+  teamSize?: number;
   capacity: number;
   groups: number;
   qualifiers: number;
@@ -24,6 +26,8 @@ interface Configuration {
 export function tournamentConfigurationErrors(config: Configuration): string[] {
   const errors: string[] = [];
   const registration = config.registration;
+  if (config.modality === 'TEAMS' && (!Number.isSafeInteger(config.teamSize) || config.teamSize < 2 || config.teamSize > 32))
+    errors.push('Define entre 2 y 32 integrantes por equipo.');
   if (!config.title.trim() || !config.category.trim()) errors.push('Nombre y categoría son obligatorios.');
   if (config.startsAt && config.endsAt && new Date(config.startsAt).getTime() > new Date(config.endsAt).getTime())
     errors.push('La fecha de término no puede preceder al inicio.');
