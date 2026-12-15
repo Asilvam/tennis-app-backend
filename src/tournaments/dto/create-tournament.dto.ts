@@ -33,7 +33,7 @@ export class CreateTournamentDto {
   @IsIn([...TOURNAMENT_MODALITIES]) modality: TournamentModality;
   @IsIn([...TOURNAMENT_VISIBILITIES]) visibility: TournamentVisibility;
   @IsString() @IsNotEmpty() @MaxLength(100) category: string;
-  @IsOptional() @IsInt() @Min(2) @Max(32) teamSize?: number;
+  @IsOptional() @IsInt() @Min(2) @Max(8) teamSize?: number;
   @IsInt() @Min(2) capacity: number;
   @IsInt() @Min(1) groups: number;
   @IsInt() @Min(0) qualifiers: number;

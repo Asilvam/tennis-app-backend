@@ -41,7 +41,7 @@ export class Tournament {
   @Prop({ type: String, enum: TOURNAMENT_MODALITIES, required: true }) modality: TournamentModality;
   @Prop({ type: String, enum: TOURNAMENT_VISIBILITIES, default: 'MEMBERS' }) visibility: TournamentVisibility;
   @Prop({ required: true, trim: true }) category: string;
-  @Prop({ type: Number, min: 2, max: 32, validate: Number.isSafeInteger }) teamSize?: number;
+  @Prop({ type: Number, min: 2, max: 8, validate: Number.isSafeInteger }) teamSize?: number;
   @Prop(integer(2)) capacity: number;
   @Prop({ ...integer(1), default: 1 }) groups: number;
   @Prop({ ...integer(0), default: 0 }) qualifiers: number;
