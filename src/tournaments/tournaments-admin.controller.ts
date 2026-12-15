@@ -20,6 +20,11 @@ export class TournamentsAdminController {
     return this.tournaments.list(request.user.email);
   }
 
+  @Post(':id/publish')
+  publish(@Req() request: { user: { email: string } }, @Param('id') id: string) {
+    return this.tournaments.publish(request.user.email, id);
+  }
+
   @Put(':id')
   update(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: CreateTournamentDto) {
     return this.tournaments.update(request.user.email, id, dto);

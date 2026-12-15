@@ -53,6 +53,46 @@ export class TournamentsService {
     }
   }
 
+  async publish(email: string, id: string) {
+    await this.admin(email);
+    if (!Types.isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    const current = await this.tournaments.findById(id).exec();
+    if (!current) throw new NotFoundException('Campeonato no encontrado.');
+    const errors = tournamentConfigurationErrors(current);
+    if (errors.length) throw new BadRequestException(errors);
+    if (current.registration.allowExternal && current.registration.enabled && current.visibility !== 'PUBLIC')
+      throw new BadRequestException('Las inscripciones externas requieren visibilidad pública.');
+    if (!current.published) {
+      current.published = true;
+      try {
+        await current.save();
+      } catch (error) {
+        if (error?.name === 'VersionError') throw new ConflictException('El campeonato cambió. Actualiza los datos.');
+        throw error;
+      }
+    }
+    return current;
+  }
+
+  async visibleList(member: boolean) {
+    return this.tournaments.find(this.visibleFilter(member)).select(this.publicFields()).sort({ startsAt: 1, _id: 1 }).lean().exec();
+  }
+
+  async visibleDetail(id: string, member: boolean) {
+    if (!Types.isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
+    const current = await this.tournaments.findOne({ _id: id, ...this.visibleFilter(member) }).select(this.publicFields()).lean().exec();
+    if (!current) throw new NotFoundException('Campeonato no encontrado.');
+    return current;
+  }
+
+  private visibleFilter(member: boolean) {
+    return { published: true, visibility: { $in: member ? ['PUBLIC', 'MEMBERS'] : ['PUBLIC'] } };
+  }
+
+  private publicFields() {
+    return 'title format modality visibility category capacity groups qualifiers bestNext startsAt endsAt description rules prizes registration scoring scheduling';
+  }
+
   async list(email: string) {
     await this.admin(email);
     return this.tournaments.find().sort({ createdAt: -1 }).lean().exec();

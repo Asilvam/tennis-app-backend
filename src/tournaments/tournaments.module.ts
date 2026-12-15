@@ -2,6 +2,7 @@ import { TournamentPersistenceService } from './tournament-persistence.service';
 import { RegisterModule } from '../register/register.module';
 import { TournamentsService } from './tournaments.service';
 import { TournamentsAdminController } from './tournaments-admin.controller';
+import { TournamentsPublicController, TournamentsMembersController } from './tournaments-public.controller';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Tournament, TournamentSchema } from './entities/tournament.entity';
@@ -17,7 +18,7 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
       { name: TournamentProgramming.name, schema: TournamentProgrammingSchema },
     ]),
   ],
-  controllers: [TournamentsAdminController],
+  controllers: [TournamentsAdminController, TournamentsMembersController, TournamentsPublicController],
   providers: [TournamentPersistenceService, TournamentsService],
 })
 export class TournamentsModule {}
