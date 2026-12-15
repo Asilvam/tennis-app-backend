@@ -1,7 +1,10 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, Equals, IsArray, IsEmail, IsIn, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, Equals, IsArray, IsEmail, IsIn, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+
+import { Category } from '../../register/enums/category.enum';
 
 export class EnrollmentParticipantDto {
+  @IsIn(Object.values(Category)) category: Category;
   @IsString() @Matches(/\S/) @MaxLength(160) name: string;
   @IsEmail() @MaxLength(254) email: string;
   @IsString() @Matches(/^\+?[0-9][0-9 ()-]{6,24}$/) cellular: string;
@@ -10,7 +13,9 @@ export class EnrollmentParticipantDto {
 }
 
 export class CreateEnrollmentDto {
-  @IsArray() @ArrayMinSize(1) @IsObject({ each: true })
+  @IsOptional() @IsString() @Matches(/\S/) @MaxLength(160) teamName?: string;
+  @IsOptional() @IsEmail() captainEmail?: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(8) @IsObject({ each: true })
   @ValidateNested({ each: true }) @Type(() => EnrollmentParticipantDto)
   participants: EnrollmentParticipantDto[];
 

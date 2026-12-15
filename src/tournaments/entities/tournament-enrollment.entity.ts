@@ -1,6 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Schema as MongoSchema, Types } from 'mongoose';
 
+import { Category } from '../../register/enums/category.enum';
+
 @Schema({ _id: false })
 export class EnrollmentParticipant {
   @Prop({ type: String, enum: ['MEMBER', 'EXTERNAL'], required: true }) type: 'MEMBER' | 'EXTERNAL';
@@ -8,6 +10,7 @@ export class EnrollmentParticipant {
   @Prop({ required: true, trim: true }) name: string;
   @Prop({ required: true, trim: true, lowercase: true }) email: string;
   @Prop({ required: true, trim: true }) cellular: string;
+  @Prop({ type: String, enum: Object.values(Category) }) category?: Category;
   @Prop() club?: string;
   @Prop() availabilityNotes?: string;
 }
@@ -29,6 +32,8 @@ const PaymentSchema = SchemaFactory.createForClass(EnrollmentPayment);
 
 @Schema({ collection: 'tournament_enrollments', timestamps: true, autoCreate: false, autoIndex: false })
 export class TournamentEnrollment {
+  @Prop({ trim: true }) teamName?: string;
+  @Prop({ trim: true, lowercase: true }) captainEmail?: string;
   @Prop({ type: MongoSchema.Types.ObjectId, required: true, immutable: true }) tournamentId: Types.ObjectId;
   @Prop({ required: true, immutable: true }) publicReference: string;
   @Prop({ type: [ParticipantSchema], required: true, validate: (rows: EnrollmentParticipant[]) => rows.length > 0 }) participants: EnrollmentParticipant[];

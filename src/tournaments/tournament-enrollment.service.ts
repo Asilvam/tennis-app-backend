@@ -1,3 +1,4 @@
+import { PlayerCategoryPointsService } from '../player-category-points/player-category-points.service';
 import { TournamentEnrollmentNotificationService } from './tournament-enrollment-notification.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -15,6 +16,7 @@ export class TournamentEnrollmentService {
     @InjectModel(Tournament.name) private readonly tournaments: Model<Tournament>,
     @InjectModel(TournamentEnrollment.name) private readonly enrollments: Model<TournamentEnrollment>,
     private readonly members: RegisterService,
+    private readonly categories: PlayerCategoryPointsService,
     private readonly notifications: TournamentEnrollmentNotificationService,
   ) {}
 
@@ -160,13 +162,22 @@ export class TournamentEnrollmentService {
     if (dto.rulesAccepted !== true) throw new BadRequestException('Debes aceptar el reglamento.');
     const expected = tournament.modality === 'SINGLES' ? 1 : tournament.modality === 'DOUBLES' ? 2 : tournament.teamSize;
     if (dto.participants.length !== expected) throw new BadRequestException('Cantidad de participantes incorrecta.');
+    const teamName = dto.teamName?.trim();
+    const captainEmail = dto.captainEmail?.trim().toLowerCase();
+    if (tournament.modality === 'TEAMS' && (!teamName || !captainEmail || !dto.participants.some(p => p.email.trim().toLowerCase() === captainEmail)))
+      throw new BadRequestException('Indica el nombre del equipo y un capitán integrante.');
+    if (tournament.modality === 'TEAMS' && actor && captainEmail !== actor.email.trim().toLowerCase())
+      throw new BadRequestException('El capitán debe ser el socio autenticado.');
     const participants = await Promise.all(dto.participants.map(async input => {
       const email = input.email.trim().toLowerCase();
       const member = await this.members.findOneByEmail(email);
       if (member && (!actor || String(member._id) !== String(actor._id)))
         throw new BadRequestException('La inscripción de otro socio requiere autorización.');
       if (member && !member.statePlayer) throw new BadRequestException('Participante no habilitado.');
+      if (member && !(await this.categories.getPlayerCategories(email)).some(row => row.isActive && row.category === input.category))
+        throw new BadRequestException('Categoría no activa para el socio.');
       return {
+        category: input.category,
         type: member ? 'MEMBER' as const : 'EXTERNAL' as const,
         memberId: member ? String(member._id) : undefined,
         name: member ? member.namePlayer : input.name.trim(),
@@ -181,6 +192,7 @@ export class TournamentEnrollmentService {
     const amount = enrollmentAmount(tournament.registration, participants);
     return {
       tournamentId: tournament._id, participants, rulesAcceptedAt: now,
+      ...(tournament.modality === 'TEAMS' ? { teamName, captainEmail } : {}),
       payment: { amount, currency: 'CLP' as const, method: amount ? dto.paymentMethod : undefined,
         status: amount ? 'PENDING' : 'CONFIRMED' },
     };

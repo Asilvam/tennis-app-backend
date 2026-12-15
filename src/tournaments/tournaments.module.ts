@@ -1,3 +1,4 @@
+import { PlayerCategoryPointsModule } from '../player-category-points/player-category-points.module';
 import { EmailModule } from '../email/email.module';
 import { TournamentEnrollmentNotificationService } from './tournament-enrollment-notification.service';
 import { TournamentMaintenanceService } from './tournament-maintenance.service';
@@ -18,6 +19,7 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
 @Module({
   imports: [
     RegisterModule,
+    PlayerCategoryPointsModule,
     EmailModule,
     CloudinaryModule,
     MongooseModule.forFeature([
