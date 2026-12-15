@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayUnique, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayUnique, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import { TOURNAMENT_FORMATS, TOURNAMENT_MODALITIES, TOURNAMENT_VISIBILITIES, TournamentFormat, TournamentModality, TournamentVisibility } from '../tournament.types';
 
 export class TournamentRegistrationDto {
@@ -28,9 +28,9 @@ export class TournamentSchedulingDto {
 
 export class CreateTournamentDto {
   @IsString() @IsNotEmpty() @MaxLength(160) title: string;
-  @IsIn(TOURNAMENT_FORMATS) format: TournamentFormat;
-  @IsIn(TOURNAMENT_MODALITIES) modality: TournamentModality;
-  @IsIn(TOURNAMENT_VISIBILITIES) visibility: TournamentVisibility;
+  @IsIn([...TOURNAMENT_FORMATS]) format: TournamentFormat;
+  @IsIn([...TOURNAMENT_MODALITIES]) modality: TournamentModality;
+  @IsIn([...TOURNAMENT_VISIBILITIES]) visibility: TournamentVisibility;
   @IsString() @IsNotEmpty() @MaxLength(100) category: string;
   @IsInt() @Min(2) capacity: number;
   @IsInt() @Min(1) groups: number;
@@ -41,7 +41,7 @@ export class CreateTournamentDto {
   @IsOptional() @IsString() @MaxLength(5000) description?: string;
   @IsOptional() @IsString() @MaxLength(20000) rules?: string;
   @IsOptional() @IsString() @MaxLength(5000) prizes?: string;
-  @IsDefined() @ValidateNested() @Type(() => TournamentRegistrationDto) registration: TournamentRegistrationDto;
-  @IsDefined() @ValidateNested() @Type(() => TournamentScoringDto) scoring: TournamentScoringDto;
-  @IsDefined() @ValidateNested() @Type(() => TournamentSchedulingDto) scheduling: TournamentSchedulingDto;
+  @IsDefined() @IsObject() @ValidateNested() @Type(() => TournamentRegistrationDto) registration: TournamentRegistrationDto;
+  @IsDefined() @IsObject() @ValidateNested() @Type(() => TournamentScoringDto) scoring: TournamentScoringDto;
+  @IsDefined() @IsObject() @ValidateNested() @Type(() => TournamentSchedulingDto) scheduling: TournamentSchedulingDto;
 }
