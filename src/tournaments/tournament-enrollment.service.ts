@@ -1,6 +1,8 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, isObjectIdOrHexString } from 'mongoose';
+import { randomUUID } from 'node:crypto';
+import { TournamentEnrollment } from './entities/tournament-enrollment.entity';
+import { ClientSession, Model, isObjectIdOrHexString } from 'mongoose';
 import { RegisterService } from '../register/register.service';
 import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { Tournament } from './entities/tournament.entity';
@@ -10,8 +12,39 @@ import { enrollmentAmount, enrollmentErrors, registrationOpen } from './domain/e
 export class TournamentEnrollmentService {
   constructor(
     @InjectModel(Tournament.name) private readonly tournaments: Model<Tournament>,
+    @InjectModel(TournamentEnrollment.name) private readonly enrollments: Model<TournamentEnrollment>,
     private readonly members: RegisterService,
   ) {}
+
+  async create(id: string, dto: CreateEnrollmentDto, actorEmail?: string) {
+    if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
+    const session = await this.tournaments.db.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        const locked = await this.tournaments.findOneAndUpdate(
+          { _id: id, published: true }, { $inc: { __v: 1 } }, { session, new: true },
+        ).exec();
+        if (!locked) throw new NotFoundException('Campeonato no encontrado.');
+        const prepared = await this.prepare(id, dto, actorEmail, new Date(), session);
+        const emails = prepared.participants.map(p => p.email);
+        const memberIds = prepared.participants.flatMap(p => p.memberId ? [p.memberId] : []);
+        const duplicate = await this.enrollments.exists({
+          tournamentId: id, status: { $in: ['ACTIVE', 'WAITLISTED'] },
+          $or: [{ 'participants.email': { $in: emails } }, { 'participants.memberId': { $in: memberIds } }],
+        }).session(session);
+        if (duplicate) throw new ConflictException('Ya existe una inscripción para uno de los participantes.');
+        const occupied = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE' }).session(session);
+        const status = occupied < locked.capacity ? 'ACTIVE' : 'WAITLISTED';
+        const [created] = await this.enrollments.create([{
+          ...prepared, publicReference: 'tournament-' + randomUUID(), status,
+        }], { session });
+        return { id: String(created._id), publicReference: created.publicReference, status,
+          payment: { amount: created.payment.amount, currency: created.payment.currency, status: created.payment.status } };
+      });
+    } finally {
+      await session.endSession();
+    }
+  }
 
   async memberProfile(email: string) {
     const member = await this.members.findOneByEmail(email.trim().toLowerCase());
@@ -19,14 +52,14 @@ export class TournamentEnrollmentService {
     return { name: member.namePlayer, email: member.email, cellular: member.cellular };
   }
 
-  // Preparation only: persistence and capacity checks must run together in a transaction.
-  async prepare(id: string, dto: CreateEnrollmentDto, actorEmail?: string, now = new Date()) {
+  // The tournament version is updated first to serialize enrollment writers.
+  async prepare(id: string, dto: CreateEnrollmentDto, actorEmail?: string, now = new Date(), session?: ClientSession) {
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
     const actor = actorEmail ? await this.members.findOneByEmail(actorEmail.trim().toLowerCase()) : null;
     if (actorEmail && !actor?.statePlayer) throw new ForbiddenException('Se requiere una cuenta activa.');
     const tournament = await this.tournaments.findOne({
       _id: id, published: true, visibility: { $in: actor ? ['PUBLIC', 'MEMBERS'] : ['PUBLIC'] },
-    }).exec();
+    }).session(session || null).exec();
     if (!tournament) throw new NotFoundException('Campeonato no encontrado.');
     if (!registrationOpen(tournament.published, tournament.registration, now))
       throw new BadRequestException('Las inscripciones no están abiertas.');
