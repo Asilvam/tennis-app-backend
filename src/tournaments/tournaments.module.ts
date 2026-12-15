@@ -1,4 +1,7 @@
 import { TournamentPersistenceService } from './tournament-persistence.service';
+import { RegisterModule } from '../register/register.module';
+import { TournamentsService } from './tournaments.service';
+import { TournamentsAdminController } from './tournaments-admin.controller';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Tournament, TournamentSchema } from './entities/tournament.entity';
@@ -7,12 +10,14 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
 
 @Module({
   imports: [
+    RegisterModule,
     MongooseModule.forFeature([
       { name: Tournament.name, schema: TournamentSchema },
       { name: TournamentEnrollment.name, schema: TournamentEnrollmentSchema },
       { name: TournamentProgramming.name, schema: TournamentProgrammingSchema },
     ]),
   ],
-  providers: [TournamentPersistenceService],
+  controllers: [TournamentsAdminController],
+  providers: [TournamentPersistenceService, TournamentsService],
 })
 export class TournamentsModule {}
