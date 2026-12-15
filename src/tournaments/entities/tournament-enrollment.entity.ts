@@ -1,0 +1,43 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Schema as MongoSchema, Types } from 'mongoose';
+
+@Schema({ _id: false })
+export class EnrollmentParticipant {
+  @Prop({ type: String, enum: ['MEMBER', 'EXTERNAL'], required: true }) type: 'MEMBER' | 'EXTERNAL';
+  @Prop({ type: MongoSchema.Types.ObjectId }) memberId?: Types.ObjectId;
+  @Prop({ required: true, trim: true }) name: string;
+  @Prop({ required: true, trim: true, lowercase: true }) email: string;
+  @Prop({ required: true, trim: true }) cellular: string;
+  @Prop() club?: string;
+  @Prop() availabilityNotes?: string;
+}
+const ParticipantSchema = SchemaFactory.createForClass(EnrollmentParticipant);
+
+@Schema({ _id: false })
+export class EnrollmentPayment {
+  @Prop({ type: String, enum: ['MERCADO_PAGO', 'BANK_TRANSFER'] }) method?: 'MERCADO_PAGO' | 'BANK_TRANSFER';
+  @Prop({ type: String, enum: ['PENDING', 'CONFIRMED', 'REVIEW_REQUIRED', 'REVERSED'], default: 'PENDING' }) status: string;
+  @Prop({ type: Number, required: true, immutable: true, validate: (n: number) => Number.isSafeInteger(n) && n >= 0 }) amount: number;
+  @Prop({ type: String, enum: ['CLP'], default: 'CLP' }) currency: 'CLP';
+  @Prop() preferenceId?: string;
+  @Prop() paymentId?: string;
+  @Prop() bankReference?: string;
+  @Prop() confirmedAt?: Date;
+  @Prop({ type: MongoSchema.Types.ObjectId }) confirmedBy?: Types.ObjectId;
+}
+const PaymentSchema = SchemaFactory.createForClass(EnrollmentPayment);
+
+@Schema({ collection: 'tournament_enrollments', timestamps: true, autoCreate: false, autoIndex: false })
+export class TournamentEnrollment {
+  @Prop({ type: MongoSchema.Types.ObjectId, required: true, immutable: true }) tournamentId: Types.ObjectId;
+  @Prop({ required: true, immutable: true }) publicReference: string;
+  @Prop({ type: [ParticipantSchema], required: true, validate: (rows: EnrollmentParticipant[]) => rows.length > 0 }) participants: EnrollmentParticipant[];
+  @Prop({ type: String, enum: ['ACTIVE', 'WAITLISTED', 'CANCELLED', 'EXPIRED'], default: 'ACTIVE' }) status: string;
+  @Prop({ type: PaymentSchema, required: true }) payment: EnrollmentPayment;
+  @Prop({ required: true }) rulesAcceptedAt: Date;
+  @Prop() expiresAt?: Date;
+}
+export const TournamentEnrollmentSchema = SchemaFactory.createForClass(TournamentEnrollment);
+TournamentEnrollmentSchema.index({ publicReference: 1 }, { unique: true });
+TournamentEnrollmentSchema.index({ tournamentId: 1, status: 1, createdAt: 1 });
+TournamentEnrollmentSchema.index({ 'payment.paymentId': 1 }, { unique: true, partialFilterExpression: { 'payment.paymentId': { $type: 'string', $gt: '' } } });
