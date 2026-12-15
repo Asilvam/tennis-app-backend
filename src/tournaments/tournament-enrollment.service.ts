@@ -1,3 +1,4 @@
+import { compositionEnrollmentErrors } from './domain/team-composition';
 import { PlayerCategoryPointsService } from '../player-category-points/player-category-points.service';
 import { TournamentEnrollmentNotificationService } from './tournament-enrollment-notification.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -187,6 +188,8 @@ export class TournamentEnrollmentService {
     }));
     if (actor && !participants.some(p => p.memberId === String(actor._id)))
       throw new BadRequestException('El socio autenticado debe formar parte de la inscripción.');
+    const compositionErrors = tournament.modality === 'TEAMS' ? compositionEnrollmentErrors(tournament.teamComposition, participants.map(p => p.category)) : [];
+    if (compositionErrors.length) throw new BadRequestException(compositionErrors);
     const errors = enrollmentErrors(tournament.modality, tournament.registration, participants, dto.paymentMethod, tournament.teamSize);
     if (errors.length) throw new BadRequestException(errors);
     const amount = enrollmentAmount(tournament.registration, participants);

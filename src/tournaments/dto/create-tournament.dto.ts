@@ -1,3 +1,4 @@
+import { Category } from '../../register/enums/category.enum';
 import { Type } from 'class-transformer';
 import { ArrayUnique, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { TOURNAMENT_FORMATS, TOURNAMENT_MODALITIES, TOURNAMENT_VISIBILITIES, TournamentFormat, TournamentModality, TournamentVisibility } from '../tournament.types';
@@ -27,7 +28,19 @@ export class TournamentSchedulingDto {
   @IsInt() @Min(0) restMinutes: number;
 }
 
+export class CategoryQuotaDto {
+  @IsIn(Object.values(Category)) category: Category;
+  @IsInt() @Min(1) @Max(8) count: number;
+}
+
+export class TeamCompositionDto {
+  @IsIn(['SINGLE', 'MIXED', 'QUOTA']) mode: 'SINGLE' | 'MIXED' | 'QUOTA';
+  @IsArray() @ArrayUnique() @IsIn(Object.values(Category), { each: true }) allowedCategories: Category[];
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => CategoryQuotaDto) quotas?: CategoryQuotaDto[];
+}
+
 export class CreateTournamentDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TeamCompositionDto) teamComposition?: TeamCompositionDto;
   @IsString() @IsNotEmpty() @MaxLength(160) title: string;
   @IsIn([...TOURNAMENT_FORMATS]) format: TournamentFormat;
   @IsIn([...TOURNAMENT_MODALITIES]) modality: TournamentModality;

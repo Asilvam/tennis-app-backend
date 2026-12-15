@@ -1,3 +1,4 @@
+import { Category } from '../../register/enums/category.enum';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Schema as MongoSchema, Types } from 'mongoose';
 import { TOURNAMENT_FORMATS, TOURNAMENT_MODALITIES, TOURNAMENT_VISIBILITIES, TournamentFormat, TournamentModality, TournamentVisibility } from '../tournament.types';
@@ -36,6 +37,8 @@ const SchedulingSchema = SchemaFactory.createForClass(TournamentScheduling);
 
 @Schema({ collection: 'tournaments', timestamps: true, optimisticConcurrency: true, autoCreate: false, autoIndex: false })
 export class Tournament {
+  @Prop({ type: { _id: false, mode: { type: String, enum: ['SINGLE', 'MIXED', 'QUOTA'], required: true }, allowedCategories: { type: [String], enum: Object.values(Category), required: true }, quotas: [{ _id: false, category: { type: String, enum: Object.values(Category) }, count: Number }] }, default: undefined })
+  teamComposition?: { mode: 'SINGLE' | 'MIXED' | 'QUOTA'; allowedCategories: Category[]; quotas?: { category: Category; count: number }[] };
   @Prop({ required: true, trim: true }) title: string;
   @Prop({ type: String, enum: TOURNAMENT_FORMATS, required: true }) format: TournamentFormat;
   @Prop({ type: String, enum: TOURNAMENT_MODALITIES, required: true }) modality: TournamentModality;
