@@ -75,14 +75,16 @@ export class TournamentsService {
   }
 
   async visibleList(member: boolean) {
-    return this.tournaments.find(this.visibleFilter(member)).select(this.publicFields()).sort({ startsAt: 1, _id: 1 }).lean().exec();
+    const rows = await this.tournaments.find(this.visibleFilter(member)).select(this.publicFields()).sort({ startsAt: 1, _id: 1 }).lean().exec();
+    return rows.map(({ posterPublicId, ...row }) => ({ ...row, hasPoster: Boolean(posterPublicId) }));
   }
 
   async visibleDetail(id: string, member: boolean) {
     if (!Types.isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
     const current = await this.tournaments.findOne({ _id: id, ...this.visibleFilter(member) }).select(this.publicFields()).lean().exec();
     if (!current) throw new NotFoundException('Campeonato no encontrado.');
-    return current;
+    const { posterPublicId, ...row } = current;
+    return { ...row, hasPoster: Boolean(posterPublicId) };
   }
 
   private visibleFilter(member: boolean) {
@@ -90,7 +92,7 @@ export class TournamentsService {
   }
 
   private publicFields() {
-    return 'title format modality visibility category capacity groups qualifiers bestNext startsAt endsAt description rules prizes registration scoring scheduling';
+    return 'title format modality visibility category capacity groups qualifiers bestNext startsAt endsAt description rules prizes registration scoring scheduling posterPublicId';
   }
 
   async list(email: string) {
