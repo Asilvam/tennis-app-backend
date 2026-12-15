@@ -1,3 +1,4 @@
+import { TournamentsModule } from './tournaments/tournaments.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { MembershipAccessGuard } from './membership-billing/membership-access.guard';
@@ -46,6 +47,7 @@ import { AdminDirectoryModule } from './admin-directory/admin-directory.module';
     ScheduleModule.forRoot(),
     MembershipBillingModule,
     AdminDirectoryModule,
+    TournamentsModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useExisting: MembershipAccessGuard }],

@@ -1,3 +1,4 @@
+import { TournamentPersistenceService } from './tournament-persistence.service';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Tournament, TournamentSchema } from './entities/tournament.entity';
@@ -12,5 +13,6 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
       { name: TournamentProgramming.name, schema: TournamentProgrammingSchema },
     ]),
   ],
+  providers: [TournamentPersistenceService],
 })
 export class TournamentsModule {}
