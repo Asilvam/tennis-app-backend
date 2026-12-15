@@ -33,7 +33,7 @@ export class TournamentScheduling {
 }
 const SchedulingSchema = SchemaFactory.createForClass(TournamentScheduling);
 
-@Schema({ collection: 'tournaments', timestamps: true, autoCreate: false, autoIndex: false })
+@Schema({ collection: 'tournaments', timestamps: true, optimisticConcurrency: true, autoCreate: false, autoIndex: false })
 export class Tournament {
   @Prop({ required: true, trim: true }) title: string;
   @Prop({ type: String, enum: TOURNAMENT_FORMATS, required: true }) format: TournamentFormat;

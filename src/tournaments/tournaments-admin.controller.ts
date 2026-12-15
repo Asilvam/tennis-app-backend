@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
@@ -18,6 +18,11 @@ export class TournamentsAdminController {
   @Get()
   list(@Req() request: { user: { email: string } }) {
     return this.tournaments.list(request.user.email);
+  }
+
+  @Put(':id')
+  update(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: CreateTournamentDto) {
+    return this.tournaments.update(request.user.email, id, dto);
   }
 
   @Get(':id')

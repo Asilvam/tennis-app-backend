@@ -1,8 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { RegisterService } from '../register/register.service';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
+import { TournamentEnrollment } from './entities/tournament-enrollment.entity';
+import { TournamentProgramming } from './entities/tournament-programming.entity';
 import { Tournament } from './entities/tournament.entity';
 import { tournamentConfigurationErrors } from './domain/tournament-config';
 
@@ -10,6 +12,8 @@ import { tournamentConfigurationErrors } from './domain/tournament-config';
 export class TournamentsService {
   constructor(
     @InjectModel(Tournament.name) private readonly tournaments: Model<Tournament>,
+    @InjectModel(TournamentEnrollment.name) private readonly enrollments: Model<TournamentEnrollment>,
+    @InjectModel(TournamentProgramming.name) private readonly programming: Model<TournamentProgramming>,
     private readonly members: RegisterService,
   ) {}
 
@@ -25,6 +29,28 @@ export class TournamentsService {
     const errors = tournamentConfigurationErrors(dto);
     if (errors.length) throw new BadRequestException(errors);
     return this.tournaments.create({ ...dto, createdBy, published: false });
+  }
+
+  async update(email: string, id: string, dto: CreateTournamentDto) {
+    await this.admin(email);
+    if (!Types.isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    const errors = tournamentConfigurationErrors(dto);
+    if (errors.length) throw new BadRequestException(errors);
+    const current = await this.tournaments.findById(id).exec();
+    if (!current) throw new NotFoundException('Campeonato no encontrado.');
+    // Until enrollment and scheduling transitions share a concurrency contract,
+    // configuration replacement is limited to unpublished, unused drafts.
+    if (current.published || await this.enrollments.exists({ tournamentId: id }) ||
+        await this.programming.exists({ tournamentIds: id }))
+      throw new ConflictException('La configuración completa solo se puede editar en borradores sin inscripciones ni programación.');
+    current.set(dto);
+    try {
+      return await current.save();
+    } catch (error) {
+      if (error?.name === 'VersionError')
+        throw new ConflictException('El campeonato cambió. Actualiza los datos e inténtalo nuevamente.');
+      throw error;
+    }
   }
 
   async list(email: string) {
