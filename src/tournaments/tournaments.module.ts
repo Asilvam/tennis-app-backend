@@ -1,3 +1,4 @@
+import { TournamentMaintenanceService } from './tournament-maintenance.service';
 import { TournamentPersistenceService } from './tournament-persistence.service';
 import { RegisterModule } from '../register/register.module';
 import { TournamentsService } from './tournaments.service';
@@ -23,6 +24,6 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
     ]),
   ],
   controllers: [TournamentsAdminController, TournamentsMembersController, TournamentsPublicController],
-  providers: [TournamentPersistenceService, TournamentsService, TournamentPosterService, TournamentEnrollmentService],
+  providers: [TournamentMaintenanceService, TournamentPersistenceService, TournamentsService, TournamentPosterService, TournamentEnrollmentService],
 })
 export class TournamentsModule {}
