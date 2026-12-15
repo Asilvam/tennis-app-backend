@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Model, isObjectIdOrHexString } from 'mongoose';
 import { RegisterService } from '../register/register.service';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
 import { TournamentEnrollment } from './entities/tournament-enrollment.entity';
@@ -33,7 +33,7 @@ export class TournamentsService {
 
   async update(email: string, id: string, dto: CreateTournamentDto) {
     await this.admin(email);
-    if (!Types.isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
     const errors = tournamentConfigurationErrors(dto);
     if (errors.length) throw new BadRequestException(errors);
     const current = await this.tournaments.findById(id).exec();
@@ -55,7 +55,7 @@ export class TournamentsService {
 
   async publish(email: string, id: string) {
     await this.admin(email);
-    if (!Types.isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
     const current = await this.tournaments.findById(id).exec();
     if (!current) throw new NotFoundException('Campeonato no encontrado.');
     const errors = tournamentConfigurationErrors(current);
@@ -80,7 +80,7 @@ export class TournamentsService {
   }
 
   async visibleDetail(id: string, member: boolean) {
-    if (!Types.isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
+    if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
     const current = await this.tournaments.findOne({ _id: id, ...this.visibleFilter(member) }).select(this.publicFields()).lean().exec();
     if (!current) throw new NotFoundException('Campeonato no encontrado.');
     const { posterPublicId, ...row } = current;
@@ -102,7 +102,7 @@ export class TournamentsService {
 
   async detail(email: string, id: string) {
     await this.admin(email);
-    if (!Types.isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
     const tournament = await this.tournaments.findById(id).lean().exec();
     if (!tournament) throw new NotFoundException('Campeonato no encontrado.');
     return tournament;

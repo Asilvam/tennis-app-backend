@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Model, isObjectIdOrHexString } from 'mongoose';
 import { RegisterService } from '../register/register.service';
 import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { Tournament } from './entities/tournament.entity';
@@ -21,7 +21,7 @@ export class TournamentEnrollmentService {
 
   // Preparation only: persistence and capacity checks must run together in a transaction.
   async prepare(id: string, dto: CreateEnrollmentDto, actorEmail?: string, now = new Date()) {
-    if (!Types.isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
+    if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
     const actor = actorEmail ? await this.members.findOneByEmail(actorEmail.trim().toLowerCase()) : null;
     if (actorEmail && !actor?.statePlayer) throw new ForbiddenException('Se requiere una cuenta activa.');
     const tournament = await this.tournaments.findOne({

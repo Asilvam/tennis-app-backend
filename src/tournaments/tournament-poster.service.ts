@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Model, isObjectIdOrHexString } from 'mongoose';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { Tournament } from './entities/tournament.entity';
 import { TournamentsService } from './tournaments.service';
@@ -36,7 +36,7 @@ export class TournamentPosterService {
   }
 
   async url(id: string, member: boolean) {
-    if (!Types.isObjectIdOrHexString(id)) throw new NotFoundException('Afiche no encontrado.');
+    if (!isObjectIdOrHexString(id)) throw new NotFoundException('Afiche no encontrado.');
     const current = await this.tournaments.findOne({
       _id: id, published: true, visibility: { $in: member ? ['PUBLIC', 'MEMBERS'] : ['PUBLIC'] },
     }).select('posterPublicId posterFormat').lean().exec();
