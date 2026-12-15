@@ -40,7 +40,7 @@ export class TournamentEnrollmentService {
           ...prepared, publicReference: 'tournament-' + randomUUID(), status,
           expiresAt: status === 'ACTIVE' && prepared.payment.amount > 0 ? this.deadline(locked.registration.paymentDeadlineMinutes) : undefined,
         }], { session });
-        return { id: String(created._id), publicReference: created.publicReference, status,
+        return { id: String(created._id), publicReference: created.publicReference, status, expiresAt: created.expiresAt,
           payment: { amount: created.payment.amount, currency: created.payment.currency, status: created.payment.status } };
       });
     } finally {
@@ -92,6 +92,14 @@ export class TournamentEnrollmentService {
     } finally {
       await session.endSession();
     }
+  }
+
+  async listForAdmin(email: string, id: string) {
+    const admin = await this.members.findOneByEmail(email);
+    if (!admin?.statePlayer || admin.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
+    if (!isObjectIdOrHexString(id) || !await this.tournaments.exists({ _id: id }))
+      throw new NotFoundException('Campeonato no encontrado.');
+    return this.enrollments.find({ tournamentId: id }).sort({ createdAt: 1, _id: 1 }).lean().exec();
   }
 
   async cancel(email: string, id: string, enrollmentId: string, reason: string) {

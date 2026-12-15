@@ -3,7 +3,7 @@ import { IsString, Matches, MaxLength } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { TournamentPosterService } from './tournament-poster.service';
-import { UploadedFile, UseInterceptors, Body, Controller, Get, Param, Post, Put, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Header, UploadedFile, UseInterceptors, Body, Controller, Get, Param, Post, Put, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
@@ -33,6 +33,12 @@ export class TournamentsAdminController {
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
   poster(@Req() request: { user: { email: string } }, @Param('id') id: string, @UploadedFile() file: Express.Multer.File) {
     return this.posters.upload(request.user.email, id, file);
+  }
+
+  @Get(':id/enrollments')
+  @Header('Cache-Control', 'private, no-store')
+  listEnrollments(@Req() request: { user: { email: string } }, @Param('id') id: string) {
+    return this.enrollments.listForAdmin(request.user.email, id);
   }
 
   @Post(':id/enrollments/:enrollmentId/cancel')

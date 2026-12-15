@@ -1,11 +1,20 @@
+import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
+import { TournamentEnrollmentService } from './tournament-enrollment.service';
 import { TournamentPosterService } from './tournament-poster.service';
-import { Redirect, Controller, Get, Param, UseGuards, Header } from '@nestjs/common';
+import { Body, Post, Req, UsePipes, ValidationPipe, Redirect, Controller, Get, Param, UseGuards, Header } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { TournamentsService } from './tournaments.service';
 
 @Controller('tournaments')
 export class TournamentsPublicController {
-  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService) {}
+  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService) {}
+
+  @Post(':id/enrollments/external')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Header('Cache-Control', 'no-store')
+  enroll(@Param('id') id: string, @Body() dto: CreateEnrollmentDto) {
+    return this.enrollments.create(id, dto);
+  }
 
   @Get()
   list() {
@@ -28,7 +37,20 @@ export class TournamentsPublicController {
 @Controller('tournaments/members')
 @UseGuards(JwtAuthGuard)
 export class TournamentsMembersController {
-  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService) {}
+  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService) {}
+
+  @Get('profile')
+  @Header('Cache-Control', 'private, no-store')
+  profile(@Req() request: { user: { email: string } }) {
+    return this.enrollments.memberProfile(request.user.email);
+  }
+
+  @Post(':id/enrollments')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Header('Cache-Control', 'private, no-store')
+  enroll(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: CreateEnrollmentDto) {
+    return this.enrollments.create(id, dto, request.user.email);
+  }
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
