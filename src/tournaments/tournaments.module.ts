@@ -3,6 +3,8 @@ import { RegisterModule } from '../register/register.module';
 import { TournamentsService } from './tournaments.service';
 import { TournamentsAdminController } from './tournaments-admin.controller';
 import { TournamentsPublicController, TournamentsMembersController } from './tournaments-public.controller';
+import { CloudinaryModule } from '../cloudinary/cloudinary.module';
+import { TournamentPosterService } from './tournament-poster.service';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Tournament, TournamentSchema } from './entities/tournament.entity';
@@ -12,6 +14,7 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
 @Module({
   imports: [
     RegisterModule,
+    CloudinaryModule,
     MongooseModule.forFeature([
       { name: Tournament.name, schema: TournamentSchema },
       { name: TournamentEnrollment.name, schema: TournamentEnrollmentSchema },
@@ -19,6 +22,6 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
     ]),
   ],
   controllers: [TournamentsAdminController, TournamentsMembersController, TournamentsPublicController],
-  providers: [TournamentPersistenceService, TournamentsService],
+  providers: [TournamentPersistenceService, TournamentsService, TournamentPosterService],
 })
 export class TournamentsModule {}

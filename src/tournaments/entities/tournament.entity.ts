@@ -49,7 +49,8 @@ export class Tournament {
   @Prop() description?: string;
   @Prop() rules?: string;
   @Prop() prizes?: string;
-  @Prop() posterUrl?: string;
+  @Prop() posterPublicId?: string;
+  @Prop() posterFormat?: string;
   @Prop({ default: false }) published: boolean;
   @Prop({ type: RegistrationSchema, required: true }) registration: TournamentRegistrationConfig;
   @Prop({ type: ScoringSchema, required: true }) scoring: TournamentScoringConfig;

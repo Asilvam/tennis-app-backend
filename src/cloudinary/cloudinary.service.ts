@@ -46,6 +46,29 @@ export class CloudinaryService {
     });
   }
 
+  async uploadProtectedImage(file: Buffer): Promise<{ publicId: string; format: string }> {
+    return new Promise((resolve, reject) => {
+      cloudinary.uploader.upload_stream({
+        resource_type: 'image', type: 'authenticated', folder: 'quintero_tennis/tournaments',
+        allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
+      }, (error, result) => {
+        if (error || !result) return reject(error || new Error('Image upload failed'));
+        resolve({ publicId: result.public_id, format: result.format });
+      }).end(file);
+    });
+  }
+
+  protectedImageUrl(publicId: string, format: string): string {
+    return cloudinary.utils.private_download_url(publicId, format, {
+      resource_type: 'image', type: 'authenticated',
+      expires_at: Math.floor(Date.now() / 1000) + 60,
+    });
+  }
+
+  async deleteProtectedImage(publicId: string): Promise<void> {
+    await cloudinary.uploader.destroy(publicId, { resource_type: 'image', type: 'authenticated', invalidate: true });
+  }
+
   async deleteImage(publicId: string): Promise<any> {
     try {
       const result = await cloudinary.uploader.destroy(publicId);

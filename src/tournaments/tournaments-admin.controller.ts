@@ -1,4 +1,7 @@
-import { Body, Controller, Get, Param, Post, Put, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import { TournamentPosterService } from './tournament-poster.service';
+import { UploadedFile, UseInterceptors, Body, Controller, Get, Param, Post, Put, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
@@ -8,7 +11,7 @@ import { TournamentsService } from './tournaments.service';
 @UseGuards(JwtAuthGuard, AdminGuard)
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
 export class TournamentsAdminController {
-  constructor(private readonly tournaments: TournamentsService) {}
+  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService) {}
 
   @Post()
   create(@Req() request: { user: { email: string } }, @Body() dto: CreateTournamentDto) {
@@ -18,6 +21,12 @@ export class TournamentsAdminController {
   @Get()
   list(@Req() request: { user: { email: string } }) {
     return this.tournaments.list(request.user.email);
+  }
+
+  @Post(':id/poster')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
+  poster(@Req() request: { user: { email: string } }, @Param('id') id: string, @UploadedFile() file: Express.Multer.File) {
+    return this.posters.upload(request.user.email, id, file);
   }
 
   @Post(':id/publish')
