@@ -278,6 +278,20 @@ export class TournamentsService {
         typeof qualifiers !== 'number' || !Number.isSafeInteger(qualifiers) || qualifiers < 0 ||
         typeof bestNext !== 'boolean')
       throw new BadRequestException('Configuración deportiva inválida.');
+    if (current.sportState?.revision !== dto.revision)
+      throw new ConflictException('El estado deportivo cambió. Recarga antes de guardar.');
+    if (current.sportState?.data?.drawn) {
+      if (dto.data.drawn !== true)
+        throw new ConflictException('No se puede revertir un sorteo confirmado.');
+      const previous = current.sportState.data;
+      if (groups !== previous.groups || qualifiers !== previous.qualifiers || bestNext !== previous.bestNext)
+        throw new ConflictException('No se puede cambiar la configuración de un cuadro sorteado.');
+      const oldSlots = previous.slots as { enrollmentId?: string; seed?: number }[];
+      const newSlots = dto.data.slots as { enrollmentId?: string; seed?: number }[];
+      if (oldSlots.length !== newSlots.length || oldSlots.some((slot, index) =>
+        slot.enrollmentId !== newSlots[index]?.enrollmentId || slot.seed !== newSlots[index]?.seed))
+        throw new ConflictException('No se puede modificar el orden de un sorteo confirmado.');
+    }
     const slots = dto.data.slots as { enrollmentId?: string; name?: string }[];
     if (!current.sportState?.data?.drawn) {
       const expected = new Set(current.finalizedRoster.map(entry => entry.enrollmentId));
