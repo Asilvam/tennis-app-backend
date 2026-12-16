@@ -1,3 +1,4 @@
+import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { TournamentPaymentService } from './tournament-payment.service';
 import { ConfirmTransferDto } from './dto/confirm-transfer.dto';
 import { TournamentEnrollmentService } from './tournament-enrollment.service';
@@ -42,6 +43,12 @@ export class TournamentsAdminController {
   async finances(@Req() request: { user: { email: string } }, @Param('id') id: string) {
     await this.tournaments.detail(request.user.email, id);
     return this.payments.summary(request.user.email, id);
+  }
+
+  @Post(':id/enrollments')
+  @Header('Cache-Control', 'private, no-store')
+  createEnrollment(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: CreateEnrollmentDto) {
+    return this.enrollments.createForAdmin(request.user.email, id, dto);
   }
 
   @Get(':id/enrollments')

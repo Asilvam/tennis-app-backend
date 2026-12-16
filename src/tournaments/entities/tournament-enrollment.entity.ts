@@ -39,6 +39,7 @@ export class TournamentEnrollment {
   @Prop({ type: [ParticipantSchema], required: true, validate: (rows: EnrollmentParticipant[]) => rows.length > 0 }) participants: EnrollmentParticipant[];
   @Prop({ type: String, enum: ['ACTIVE', 'WAITLISTED', 'CANCELLED', 'EXPIRED'], default: 'ACTIVE' }) status: string;
   @Prop({ type: PaymentSchema, required: true }) payment: EnrollmentPayment;
+  @Prop({ type: MongoSchema.Types.ObjectId }) createdByAdmin?: Types.ObjectId;
   @Prop({ required: true }) rulesAcceptedAt: Date;
   @Prop() expiresAt?: Date;
   @Prop() promotedAt?: Date;

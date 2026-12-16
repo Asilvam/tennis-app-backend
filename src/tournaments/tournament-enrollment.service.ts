@@ -21,7 +21,13 @@ export class TournamentEnrollmentService {
     private readonly notifications: TournamentEnrollmentNotificationService,
   ) {}
 
-  async create(id: string, dto: CreateEnrollmentDto, actorEmail?: string) {
+  async createForAdmin(email: string, id: string, dto: CreateEnrollmentDto) {
+    const admin = await this.members.findOneByEmail(email);
+    if (!admin?.statePlayer || admin.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
+    return this.create(id, dto, undefined, String(admin._id));
+  }
+
+  async create(id: string, dto: CreateEnrollmentDto, actorEmail?: string, adminId?: string) {
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
     const session = await this.tournaments.db.startSession();
     try {
@@ -30,7 +36,7 @@ export class TournamentEnrollmentService {
           { _id: id, published: true }, { $inc: { __v: 1 } }, { session, new: true },
         ).exec();
         if (!locked) throw new NotFoundException('Campeonato no encontrado.');
-        const prepared = await this.prepare(id, dto, actorEmail, new Date(), session);
+        const prepared = await this.prepare(id, dto, actorEmail, new Date(), session, !!adminId);
         const emails = prepared.participants.map(p => p.email);
         const memberIds = prepared.participants.flatMap(p => p.memberId ? [p.memberId] : []);
         const duplicate = await this.enrollments.exists({
@@ -42,7 +48,7 @@ export class TournamentEnrollmentService {
         const occupied = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE' }).session(session);
         const status = occupied < locked.capacity ? 'ACTIVE' : 'WAITLISTED';
         const [created] = await this.enrollments.create([{
-          ...prepared, publicReference: 'tournament-' + randomUUID(), status,
+          ...prepared, ...(adminId ? { createdByAdmin: adminId } : {}), publicReference: 'tournament-' + randomUUID(), status,
           expiresAt: status === 'ACTIVE' && prepared.payment.amount > 0 ? this.deadline(locked.registration.paymentDeadlineMinutes) : undefined,
         }], { session });
         return { promoted, id: String(created._id), publicReference: created.publicReference, status, expiresAt: created.expiresAt,
@@ -156,12 +162,12 @@ export class TournamentEnrollmentService {
   }
 
   // The tournament version is updated first to serialize enrollment writers.
-  async prepare(id: string, dto: CreateEnrollmentDto, actorEmail?: string, now = new Date(), session?: ClientSession) {
+  async prepare(id: string, dto: CreateEnrollmentDto, actorEmail?: string, now = new Date(), session?: ClientSession, administrative = false) {
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
     const actor = actorEmail ? await this.members.findOneByEmail(actorEmail.trim().toLowerCase()) : null;
     if (actorEmail && !actor?.statePlayer) throw new ForbiddenException('Se requiere una cuenta activa.');
     const tournament = await this.tournaments.findOne({
-      _id: id, published: true, visibility: { $in: actor ? ['PUBLIC', 'MEMBERS'] : ['PUBLIC'] },
+      _id: id, published: true, visibility: { $in: actor || administrative ? ['PUBLIC', 'MEMBERS'] : ['PUBLIC'] },
     }).session(session || null).exec();
     if (!tournament) throw new NotFoundException('Campeonato no encontrado.');
     if (!registrationOpen(tournament.published, tournament.registration, now))
@@ -178,7 +184,7 @@ export class TournamentEnrollmentService {
     const participants = await Promise.all(dto.participants.map(async input => {
       const email = input.email.trim().toLowerCase();
       const member = await this.members.findOneByEmail(email);
-      if (member && (!actor || (String(member._id) !== String(actor._id) && tournament.modality !== 'TEAMS')))
+      if (member && !administrative && (!actor || (String(member._id) !== String(actor._id) && tournament.modality !== 'TEAMS')))
         throw new BadRequestException('La inscripción de otro socio requiere autorización.');
       if (member && !member.statePlayer) throw new BadRequestException('Participante no habilitado.');
       if (member && !(await this.categories.getPlayerCategories(email)).some(row => row.isActive && row.category === input.category))
