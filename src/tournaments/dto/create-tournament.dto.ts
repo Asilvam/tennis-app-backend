@@ -34,7 +34,14 @@ export class TeamCompositionDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => CategoryQuotaDto) quotas?: CategoryQuotaDto[];
 }
 
+export class TeamSeriesDto {
+  @IsInt() @Min(2) @Max(8) rosterSize: number;
+  @IsInt() @Min(0) @Max(9) singles: number;
+  @IsInt() @Min(0) @Max(9) doubles: number;
+}
+
 export class CreateTournamentDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TeamSeriesDto) teamFormat?: TeamSeriesDto;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => TeamCompositionDto) teamComposition?: TeamCompositionDto;
   @IsString() @IsNotEmpty() @MaxLength(160) title: string;
   @IsIn([...TOURNAMENT_FORMATS]) format: TournamentFormat;

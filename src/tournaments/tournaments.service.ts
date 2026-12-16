@@ -52,8 +52,12 @@ export class TournamentsService {
     dto = { ...dto, registration: { ...dto.registration, allowExternal: dto.visibility === 'PUBLIC', externalFee: dto.visibility === 'PUBLIC' ? dto.registration.externalFee : 0 } };
     const errors = tournamentConfigurationErrors(dto);
     if (errors.length) throw new BadRequestException(errors);
-    const initialSportData = { slots: [], drawn: false, changes: [] };
-    dto = { ...dto, groups: 1, qualifiers: 0, bestNext: 0 };
+    const { teamFormat, ...configuration } = dto;
+    if (dto.modality === 'TEAMS' && (!teamFormat || teamFormat.rosterSize !== dto.teamSize))
+      throw new BadRequestException('Falta la configuración de series del equipo.');
+    const initialSportData = { slots: [], drawn: false, changes: [], groups: 1, qualifiers: 0, bestNext: false,
+      doubles: dto.modality === 'DOUBLES', ...(dto.modality === 'TEAMS' ? { teamFormat } : {}) };
+    dto = { ...configuration, groups: 1, qualifiers: 0, bestNext: 0 };
     return this.tournaments.create({ ...dto, createdBy, published: false,
       sportState: { revision: 1, schemaVersion: 1, data: initialSportData, updatedBy: createdBy, updatedAt: new Date() },
     });
@@ -292,6 +296,13 @@ export class TournamentsService {
         slot.enrollmentId !== newSlots[index]?.enrollmentId || slot.seed !== newSlots[index]?.seed))
         throw new ConflictException('No se puede modificar el orden de un sorteo confirmado.');
     }
+    const storedTeam = current.sportState?.data?.teamFormat as { rosterSize: number; singles: number; doubles: number } | undefined;
+    const submittedTeam = dto.data.teamFormat as typeof storedTeam;
+    if (current.modality === 'TEAMS' && (!storedTeam || !submittedTeam ||
+      storedTeam.rosterSize !== submittedTeam.rosterSize || storedTeam.singles !== submittedTeam.singles || storedTeam.doubles !== submittedTeam.doubles))
+      throw new ConflictException('La configuración de series no puede cambiar.');
+    if (Boolean(dto.data.doubles) !== (current.modality === 'DOUBLES') || (current.modality !== 'TEAMS' && submittedTeam))
+      throw new ConflictException('La modalidad no puede cambiar.');
     const slots = dto.data.slots as { enrollmentId?: string; name?: string }[];
     if (!current.sportState?.data?.drawn) {
       const expected = new Set(current.finalizedRoster.map(entry => entry.enrollmentId));
@@ -303,7 +314,7 @@ export class TournamentsService {
       ? { sportState: { $exists: false } }
       : { 'sportState.revision': dto.revision };
     const updated = await this.tournaments.findOneAndUpdate({ _id: id, ...revisionFilter }, {
-      $set: { groups, qualifiers, sportState: { revision: dto.revision + 1, schemaVersion: 1, data: dto.data, updatedBy, updatedAt: new Date() } },
+      $set: { groups, qualifiers, bestNext: bestNext ? Math.max(0, 2 ** Math.ceil(Math.log2(Math.max(1, groups * qualifiers))) - groups * qualifiers) : 0, sportState: { revision: dto.revision + 1, schemaVersion: 1, data: dto.data, updatedBy, updatedAt: new Date() } },
       $inc: { __v: 1 },
     }, { new: true, runValidators: true }).select('sportState').lean().exec();
     if (!updated) {
