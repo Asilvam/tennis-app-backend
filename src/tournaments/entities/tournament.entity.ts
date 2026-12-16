@@ -35,6 +35,16 @@ export class TournamentScheduling {
 }
 const SchedulingSchema = SchemaFactory.createForClass(TournamentScheduling);
 
+@Schema({ _id: false })
+export class TournamentSportState {
+  @Prop({ type: Number, required: true, min: 1, validate: Number.isSafeInteger }) revision: number;
+  @Prop({ type: Number, required: true, enum: [1], default: 1 }) schemaVersion: number;
+  @Prop({ type: MongoSchema.Types.Mixed, required: true }) data: Record<string, unknown>;
+  @Prop({ type: MongoSchema.Types.ObjectId, required: true }) updatedBy: Types.ObjectId;
+  @Prop({ type: Date, required: true }) updatedAt: Date;
+}
+const SportStateSchema = SchemaFactory.createForClass(TournamentSportState);
+
 @Schema({ collection: 'tournaments', timestamps: true, optimisticConcurrency: true, autoCreate: false, autoIndex: false })
 export class Tournament {
   @Prop({ type: { _id: false, mode: { type: String, enum: ['SINGLE', 'MIXED', 'QUOTA'], required: true }, allowedCategories: { type: [String], enum: Object.values(Category), required: true }, quotas: [{ _id: false, category: { type: String, enum: Object.values(Category) }, count: Number }] }, default: undefined })
@@ -57,6 +67,7 @@ export class Tournament {
   @Prop() posterPublicId?: string;
   @Prop() posterFormat?: string;
   @Prop({ default: false }) published: boolean;
+  @Prop({ type: SportStateSchema, default: undefined }) sportState?: TournamentSportState;
   @Prop({ type: RegistrationSchema, required: true }) registration: TournamentRegistrationConfig;
   @Prop({ type: ScoringSchema, required: true }) scoring: TournamentScoringConfig;
   @Prop({ type: SchedulingSchema, required: true }) scheduling: TournamentScheduling;
