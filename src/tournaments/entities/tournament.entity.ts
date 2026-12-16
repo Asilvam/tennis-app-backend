@@ -61,6 +61,7 @@ export class Tournament {
   @Prop() posterFormat?: string;
   @Prop({ default: false }) published: boolean;
   @Prop({ type: Date }) registrationClosedAt?: Date;
+  @Prop({ type: Date }) participantsFinalizedAt?: Date;
   @Prop({ type: SportStateSchema, default: undefined }) sportState?: TournamentSportState;
   @Prop({ type: RegistrationSchema, required: true }) registration: TournamentRegistrationConfig;
   @Prop({ type: ScoringSchema, required: true }) scoring: TournamentScoringConfig;

@@ -93,13 +93,14 @@ export class TournamentEnrollmentService {
           { _id: id, published: true }, { $inc: { __v: 1 } }, { session, new: true },
         ).exec();
         if (!tournament) throw new NotFoundException('Campeonato no encontrado.');
+        if (tournament.participantsFinalizedAt) return { expired: 0, promoted: [] };
         const now = new Date();
         const expired = await this.enrollments.updateMany({
           tournamentId: id, status: 'ACTIVE', expiresAt: { $lte: now },
           'payment.status': 'PENDING', 'payment.method': 'BANK_TRANSFER',
           'payment.bankReference': { $exists: false },
         }, { $set: { status: 'EXPIRED', expiredAt: now } }, { session });
-        const promoted = registrationOpen(tournament.published, tournament.registration, now)
+        const promoted = !tournament.participantsFinalizedAt && (Boolean(tournament.registrationClosedAt) || registrationOpen(tournament.published, tournament.registration, now))
           ? await this.promoteWaiting(id, tournament.capacity, tournament.registration.paymentDeadlineMinutes, session)
           : [];
         return { expired: expired.modifiedCount, promoted };
@@ -131,6 +132,7 @@ export class TournamentEnrollmentService {
           { _id: id }, { $inc: { __v: 1 } }, { session, new: true },
         ).exec();
         if (!tournament) throw new NotFoundException('Campeonato no encontrado.');
+        if (tournament.participantsFinalizedAt) throw new ConflictException('La nómina definitiva está cerrada.');
         const entry = await this.enrollments.findOne({ _id: enrollmentId, tournamentId: id }).session(session).exec();
         if (!entry) throw new NotFoundException('Inscripción no encontrada.');
         if (entry.status === 'CANCELLED') return { status: entry.status, promoted: [] };
@@ -143,7 +145,7 @@ export class TournamentEnrollmentService {
         entry.cancelledBy = admin._id;
         entry.cancellationReason = reason.trim();
         await entry.save({ session });
-        const promoted = registrationOpen(tournament.published, tournament.registration, now)
+        const promoted = !tournament.participantsFinalizedAt && (Boolean(tournament.registrationClosedAt) || registrationOpen(tournament.published, tournament.registration, now))
           ? await this.promoteWaiting(id, tournament.capacity, tournament.registration.paymentDeadlineMinutes, session)
           : [];
         return { status: entry.status, promoted };

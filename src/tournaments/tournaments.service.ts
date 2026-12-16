@@ -158,7 +158,7 @@ export class TournamentsService {
         const confirmed = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE', 'payment.status': 'CONFIRMED' }).session(session);
         const pending = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE', 'payment.status': { $ne: 'CONFIRMED' } }).session(session);
         const waiting = await this.enrollments.countDocuments({ tournamentId: id, status: 'WAITLISTED' }).session(session);
-        return { closedAt: closed.registrationClosedAt, confirmed, pending, waiting };
+        return { closedAt: closed.registrationClosedAt, confirmed, pending, waiting, available: Math.max(0, closed.capacity - confirmed - pending) };
       });
     } finally { await session.endSession(); }
   }
