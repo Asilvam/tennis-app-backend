@@ -7,6 +7,7 @@ import { CreateTournamentDto } from './dto/create-tournament.dto';
 import { TournamentEnrollment } from './entities/tournament-enrollment.entity';
 import { TournamentProgramming } from './entities/tournament-programming.entity';
 import { Tournament } from './entities/tournament.entity';
+import { validateDateChange } from './domain/tournament-dates';
 import { tournamentConfigurationErrors } from './domain/tournament-config';
 
 @Injectable()
@@ -74,6 +75,34 @@ export class TournamentsService {
     ).select('title').lean().exec();
     if (!current) throw new NotFoundException('Campeonato no encontrado.');
     return { title: current.title };
+  }
+
+  async changeDates(email: string, id: string, dto: { startsAt: string; endsAt: string; expectedStart: string; expectedEnd: string }) {
+    await this.admin(email);
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    const current = await this.tournaments.findById(id).exec();
+    if (!current) throw new NotFoundException('Campeonato no encontrado.');
+    const oldStart = current.startsAt?.toISOString().slice(0, 10) ?? '';
+    const oldEnd = current.endsAt?.toISOString().slice(0, 10) ?? '';
+    if (oldStart !== dto.expectedStart || oldEnd !== dto.expectedEnd)
+      throw new ConflictException('Las fechas oficiales cambiaron. Recarga el campeonato.');
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const error = validateDateChange(dto, oldStart, oldEnd, today, current.sportState?.data);
+    if (error) throw new BadRequestException(error);
+    if (dto.startsAt === oldStart && dto.endsAt === oldEnd)
+      return { startsAt: oldStart, endsAt: oldEnd };
+    if (await this.programming.exists({ tournamentIds: id }))
+      throw new ConflictException('Existe una programación en el servidor. Debe reprogramarse junto con sus reservas.');
+    current.startsAt = new Date(dto.startsAt + 'T00:00:00Z');
+    current.endsAt = new Date(dto.endsAt + 'T00:00:00Z');
+    try {
+      await current.save();
+      return { startsAt: dto.startsAt, endsAt: dto.endsAt };
+    } catch (error) {
+      if (error?.name === 'VersionError')
+        throw new ConflictException('El campeonato cambió. Recarga los datos antes de editar las fechas.');
+      throw error;
+    }
   }
 
   async changeCategory(email: string, id: string, category: string) {

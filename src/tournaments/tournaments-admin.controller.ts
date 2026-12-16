@@ -18,6 +18,13 @@ class ChangeTournamentCategoryDto {
   @IsString() @MaxLength(100) category: string;
 }
 
+class ChangeTournamentDatesDto {
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsAt: string;
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) endsAt: string;
+  @IsString() @Matches(/^(?:\d{4}-\d{2}-\d{2})?$/) expectedStart: string;
+  @IsString() @Matches(/^(?:\d{4}-\d{2}-\d{2})?$/) expectedEnd: string;
+}
+
 class RenameTournamentDto {
   @IsString() @Matches(/\S/) @MaxLength(160) title: string;
 }
@@ -140,6 +147,11 @@ export class TournamentsAdminController {
   @Patch(':id/category')
   changeCategory(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: ChangeTournamentCategoryDto) {
     return this.tournaments.changeCategory(request.user.email, id, dto.category);
+  }
+
+  @Patch(':id/dates')
+  changeDates(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: ChangeTournamentDatesDto) {
+    return this.tournaments.changeDates(request.user.email, id, dto);
   }
 
   @Patch(':id/title')
