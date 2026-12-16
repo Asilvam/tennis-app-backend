@@ -149,6 +149,27 @@ export class TournamentPaymentService {
     return { status: updated.payment.status, reported: true };
   }
 
+  async editPayment(email: string, tournamentId: string, enrollmentId: string, status: 'PENDING' | 'CONFIRMED', method: 'BANK_TRANSFER' | 'MERCADO_PAGO') {
+    const admin = await this.members.findOneByEmail(email);
+    if (!admin?.statePlayer || admin.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
+    if (!isObjectIdOrHexString(tournamentId) || !isObjectIdOrHexString(enrollmentId)) throw new NotFoundException('Inscripción no encontrada.');
+    const filter = { _id: enrollmentId, tournamentId, status: 'ACTIVE' };
+    const entry = await this.enrollments.findOne(filter).lean().exec();
+    if (!entry) throw new NotFoundException('Inscripción activa no encontrada.');
+    if (entry.payment.amount <= 0 || !['PENDING', 'CONFIRMED'].includes(entry.payment.status)) throw new ConflictException('El pago no admite edición.');
+    if (entry.payment.status === status && entry.payment.method === method) return { status, method };
+    const at = new Date();
+    const updated = await this.enrollments.findOneAndUpdate({
+      ...filter, 'payment.status': entry.payment.status, 'payment.method': entry.payment.method,
+      updatedAt: (entry as typeof entry & { updatedAt: Date }).updatedAt,
+    }, {
+      $set: { 'payment.status': status, 'payment.method': method },
+      $push: { 'payment.adminChanges': { at, adminId: admin._id, previousStatus: entry.payment.status, previousMethod: entry.payment.method, status, method } },
+    }, { new: true, runValidators: true }).lean().exec();
+    if (!updated) throw new ConflictException('El pago cambió. Actualiza el listado.');
+    return { status: updated.payment.status, method: updated.payment.method };
+  }
+
   async confirmTransfer(email: string, tournamentId: string, enrollmentId: string, reference: string, amount: number) {
     const admin = await this.members.findOneByEmail(email);
     if (!admin?.statePlayer || admin.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');

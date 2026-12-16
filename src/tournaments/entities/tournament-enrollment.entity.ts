@@ -24,6 +24,8 @@ export class EnrollmentPayment {
   @Prop({ type: String, enum: ['CLP'], default: 'CLP' }) currency: 'CLP';
   @Prop({ type: [{ _id: false, paymentId: { type: String, required: true }, reason: { type: String, required: true } }], default: [] })
   issues?: { paymentId: string; reason: string }[];
+  @Prop({ type: [{ _id: false, at: Date, adminId: MongoSchema.Types.ObjectId, previousStatus: String, previousMethod: String, status: String, method: String }], default: [] })
+  adminChanges?: { at: Date; adminId: Types.ObjectId; previousStatus: string; previousMethod?: string; status: string; method: string }[];
   @Prop() preferenceId?: string;
   @Prop() checkoutUrl?: string;
   @Prop() checkoutStartedAt?: Date;

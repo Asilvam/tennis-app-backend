@@ -4,7 +4,7 @@ import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { TournamentPaymentService } from './tournament-payment.service';
 import { ConfirmTransferDto } from './dto/confirm-transfer.dto';
 import { TournamentEnrollmentService } from './tournament-enrollment.service';
-import { IsString, Matches, MaxLength } from 'class-validator';
+import { IsIn, IsString, Matches, MaxLength } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { TournamentPosterService } from './tournament-poster.service';
@@ -20,6 +20,11 @@ class ChangeTournamentCategoryDto {
 
 class RenameTournamentDto {
   @IsString() @Matches(/\S/) @MaxLength(160) title: string;
+}
+
+class EditEnrollmentPaymentDto {
+  @IsIn(['PENDING', 'CONFIRMED']) status: 'PENDING' | 'CONFIRMED';
+  @IsIn(['BANK_TRANSFER', 'MERCADO_PAGO']) method: 'BANK_TRANSFER' | 'MERCADO_PAGO';
 }
 
 class CancelEnrollmentDto {
@@ -94,6 +99,11 @@ export class TournamentsAdminController {
   @Post(':id/enrollments/:enrollmentId/cancel')
   cancelEnrollment(@Req() request: { user: { email: string } }, @Param('id') id: string, @Param('enrollmentId') enrollmentId: string, @Body() dto: CancelEnrollmentDto) {
     return this.enrollments.cancel(request.user.email, id, enrollmentId, dto.reason);
+  }
+
+  @Patch(':id/enrollments/:enrollmentId/payment')
+  editPayment(@Req() request: { user: { email: string } }, @Param('id') id: string, @Param('enrollmentId') enrollmentId: string, @Body() dto: EditEnrollmentPaymentDto) {
+    return this.payments.editPayment(request.user.email, id, enrollmentId, dto.status, dto.method);
   }
 
   @Post(':id/enrollments/:enrollmentId/confirm-transfer')
