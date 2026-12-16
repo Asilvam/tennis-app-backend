@@ -13,6 +13,30 @@ export class TournamentPaymentService {
     private readonly notifications: TournamentEnrollmentNotificationService,
   ) {}
 
+  async summary(email: string, tournamentId: string) {
+    const admin = await this.members.findOneByEmail(email);
+    if (!admin?.statePlayer || admin.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
+    if (!isObjectIdOrHexString(tournamentId)) throw new NotFoundException('Campeonato no encontrado.');
+    const rows = await this.enrollments.find({ tournamentId }).sort({ createdAt: 1, _id: 1 }).lean().exec();
+    const totals = { confirmed: 0, pending: 0, bankTransfer: 0, mercadoPago: 0, free: 0, reviewRequired: 0, reversed: 0 };
+    for (const row of rows) {
+      const p = row.payment;
+      if (p.status === 'CONFIRMED' && p.amount > 0) {
+        totals.confirmed += p.amount;
+        if (p.method === 'BANK_TRANSFER') totals.bankTransfer += p.amount;
+        if (p.method === 'MERCADO_PAGO') totals.mercadoPago += p.amount;
+      }
+      if (row.status === 'ACTIVE' && p.status === 'PENDING') totals.pending += p.amount;
+      if (row.status === 'ACTIVE' && p.amount === 0 && p.status === 'CONFIRMED') totals.free++;
+      if (p.status === 'REVIEW_REQUIRED') totals.reviewRequired += p.amount;
+      if (p.status === 'REVERSED') totals.reversed += p.amount;
+    }
+    return { currency: 'CLP', totals, entries: rows.map(row => ({
+      id: String(row._id), publicReference: row.publicReference, teamName: row.teamName,
+      participants: row.participants.map(p => p.name), status: row.status, payment: row.payment,
+    })) };
+  }
+
   async reportTransfer(tournamentId: string, publicReference: string, reference: string, actorEmail?: string) {
     if (!isObjectIdOrHexString(tournamentId)) throw new NotFoundException('Inscripción no encontrada.');
     const bankReference = reference.trim().toUpperCase();

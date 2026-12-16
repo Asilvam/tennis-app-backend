@@ -37,6 +37,13 @@ export class TournamentsAdminController {
     return this.posters.upload(request.user.email, id, file);
   }
 
+  @Get(':id/finances')
+  @Header('Cache-Control', 'private, no-store')
+  async finances(@Req() request: { user: { email: string } }, @Param('id') id: string) {
+    await this.tournaments.detail(request.user.email, id);
+    return this.payments.summary(request.user.email, id);
+  }
+
   @Get(':id/enrollments')
   @Header('Cache-Control', 'private, no-store')
   listEnrollments(@Req() request: { user: { email: string } }, @Param('id') id: string) {
