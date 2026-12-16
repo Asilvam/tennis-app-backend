@@ -1,3 +1,4 @@
+import { SaveSportStateDto } from './dto/save-sport-state.dto';
 import { TournamentCheckoutDto } from './dto/tournament-checkout.dto';
 import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { TournamentPaymentService } from './tournament-payment.service';
@@ -43,6 +44,18 @@ export class TournamentsAdminController {
   @Header('Cache-Control', 'private, no-store')
   reconcile(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: TournamentCheckoutDto) {
     return this.payments.reconcile(id, dto.publicReference, request.user.email, true);
+  }
+
+  @Get(':id/sport-state')
+  @Header('Cache-Control', 'private, no-store')
+  sportState(@Req() request: { user: { email: string } }, @Param('id') id: string) {
+    return this.tournaments.sportState(request.user.email, id);
+  }
+
+  @Put(':id/sport-state')
+  @Header('Cache-Control', 'private, no-store')
+  saveSportState(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: SaveSportStateDto) {
+    return this.tournaments.saveSportState(request.user.email, id, dto);
   }
 
   @Get(':id/finances')

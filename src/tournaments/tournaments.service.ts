@@ -1,3 +1,4 @@
+import { SaveSportStateDto } from './dto/save-sport-state.dto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
@@ -93,6 +94,47 @@ export class TournamentsService {
 
   private publicFields() {
     return 'title format modality visibility category capacity teamSize teamComposition groups qualifiers bestNext startsAt endsAt description rules prizes registration scoring scheduling posterPublicId';
+  }
+
+  async sportState(email: string, id: string) {
+    const tournament = await this.detail(email, id);
+    return tournament.sportState ?? { revision: 0, schemaVersion: 1, data: null };
+  }
+
+  async saveSportState(email: string, id: string, dto: SaveSportStateDto) {
+    const updatedBy = await this.admin(email);
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    const allowed = new Set(['slots', 'drawn', 'changes', 'results', 'teamFormat', 'doubles',
+      'pairNamesInitialized', 'teamSeedsInitialized', 'tieOrder', 'decisions', 'series', 'suspended']);
+    if (Object.keys(dto.data).some(key => !allowed.has(key)) ||
+        !Array.isArray(dto.data.slots) || typeof dto.data.drawn !== 'boolean' || !Array.isArray(dto.data.changes))
+      throw new BadRequestException('Estructura deportiva inválida.');
+    if (Buffer.byteLength(JSON.stringify(dto.data), 'utf8') > 512 * 1024)
+      throw new BadRequestException('Estado deportivo demasiado grande.');
+    const stack: { value: unknown; depth: number }[] = [{ value: dto.data, depth: 0 }];
+    while (stack.length) {
+      const { value, depth } = stack.pop()!;
+      if (depth > 20) throw new BadRequestException('Estructura deportiva demasiado profunda.');
+      if (value && typeof value === 'object') {
+        for (const [key, child] of Object.entries(value)) {
+          if (key.startsWith('$') || key.includes('.') || ['__proto__', 'constructor', 'prototype'].includes(key))
+            throw new BadRequestException('Campo deportivo inválido.');
+          stack.push({ value: child, depth: depth + 1 });
+        }
+      }
+    }
+    const revisionFilter = dto.revision === 0
+      ? { sportState: { $exists: false } }
+      : { 'sportState.revision': dto.revision };
+    const updated = await this.tournaments.findOneAndUpdate({ _id: id, ...revisionFilter }, {
+      $set: { sportState: { revision: dto.revision + 1, schemaVersion: 1, data: dto.data, updatedBy, updatedAt: new Date() } },
+      $inc: { __v: 1 },
+    }, { new: true, runValidators: true }).select('sportState').lean().exec();
+    if (!updated) {
+      if (!await this.tournaments.exists({ _id: id })) throw new NotFoundException('Campeonato no encontrado.');
+      throw new ConflictException('El estado deportivo cambió. Recarga antes de guardar.');
+    }
+    return updated.sportState;
   }
 
   async list(email: string) {
