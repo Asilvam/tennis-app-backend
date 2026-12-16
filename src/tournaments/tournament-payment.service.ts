@@ -1,3 +1,4 @@
+import { TournamentMpService } from './integrations/tournament-mp.service';
 import { TournamentEnrollmentNotificationService } from './tournament-enrollment-notification.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -11,7 +12,31 @@ export class TournamentPaymentService {
     @InjectModel(TournamentEnrollment.name) private readonly enrollments: Model<TournamentEnrollment>,
     private readonly members: RegisterService,
     private readonly notifications: TournamentEnrollmentNotificationService,
+    private readonly mp: TournamentMpService,
   ) {}
+
+  async checkout(tournamentId: string, publicReference: string, actorEmail?: string) {
+    if (!isObjectIdOrHexString(tournamentId)) throw new NotFoundException('Inscripción no encontrada.');
+    const actor = actorEmail ? await this.members.findOneByEmail(actorEmail) : null;
+    if (actorEmail && !actor?.statePlayer) throw new ForbiddenException('Se requiere una cuenta activa.');
+    const entry = await this.enrollments.findOne({ tournamentId, publicReference }).lean().exec();
+    if (!entry || (actor ? !entry.participants.some(p => p.type === 'MEMBER' && p.email === actor.email.trim().toLowerCase()) : entry.participants.some(p => p.type === 'MEMBER')))
+      throw new NotFoundException('Inscripción no encontrada.');
+    if (entry.status !== 'ACTIVE' || entry.payment.method !== 'MERCADO_PAGO' || entry.payment.status !== 'PENDING' ||
+        entry.payment.amount <= 0 || !entry.expiresAt || entry.expiresAt.getTime() <= Date.now())
+      throw new ConflictException('La inscripción no admite pagos en este momento.');
+    if (entry.payment.preferenceId && entry.payment.checkoutUrl)
+      return { preferenceId: entry.payment.preferenceId, initPoint: entry.payment.checkoutUrl };
+    const filter = { _id: entry._id, status: 'ACTIVE', 'payment.status': 'PENDING', 'payment.method': 'MERCADO_PAGO', 'payment.preferenceId': { $exists: false }, 'payment.checkoutStartedAt': { $exists: false }, expiresAt: { $gt: new Date() } };
+    const claimed = await this.enrollments.findOneAndUpdate(filter, { $set: { 'payment.checkoutStartedAt': new Date() } }, { new: true }).exec();
+    if (!claimed) throw new ConflictException('Checkout en procesamiento o pendiente de conciliación.');
+    const result = await this.mp.createPreference(entry.publicReference, entry.payment.amount, entry.expiresAt);
+    if (!result.preferenceId || !result.initPoint || !result.liveMode || !result.collectorId)
+      throw new ConflictException('Preferencia de pago requiere revisión.');
+    const saved = await this.enrollments.findOneAndUpdate({ _id: entry._id, status: 'ACTIVE', 'payment.status': 'PENDING', 'payment.preferenceId': { $exists: false } }, { $set: { 'payment.preferenceId': result.preferenceId, 'payment.checkoutUrl': result.initPoint, 'payment.collectorId': result.collectorId } }, { new: true }).exec();
+    if (!saved) throw new ConflictException('La inscripción cambió durante el checkout.');
+    return { preferenceId: result.preferenceId, initPoint: result.initPoint };
+  }
 
   async summary(email: string, tournamentId: string) {
     const admin = await this.members.findOneByEmail(email);

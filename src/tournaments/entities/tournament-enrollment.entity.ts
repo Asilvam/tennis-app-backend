@@ -23,6 +23,9 @@ export class EnrollmentPayment {
   @Prop({ type: Number, required: true, immutable: true, validate: (n: number) => Number.isSafeInteger(n) && n >= 0 }) amount: number;
   @Prop({ type: String, enum: ['CLP'], default: 'CLP' }) currency: 'CLP';
   @Prop() preferenceId?: string;
+  @Prop() checkoutUrl?: string;
+  @Prop() checkoutStartedAt?: Date;
+  @Prop() collectorId?: string;
   @Prop() paymentId?: string;
   @Prop() bankReference?: string;
   @Prop() confirmedAt?: Date;

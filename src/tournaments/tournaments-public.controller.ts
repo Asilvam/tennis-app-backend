@@ -1,3 +1,4 @@
+import { TournamentCheckoutDto } from './dto/tournament-checkout.dto';
 import { TournamentPaymentService } from './tournament-payment.service';
 import { ReportTransferDto } from './dto/report-transfer.dto';
 import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
@@ -16,6 +17,13 @@ export class TournamentsPublicController {
   @Header('Cache-Control', 'no-store')
   enroll(@Param('id') id: string, @Body() dto: CreateEnrollmentDto) {
     return this.enrollments.create(id, dto);
+  }
+
+  @Post(':id/enrollments/checkout')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Header('Cache-Control', 'no-store')
+  checkout(@Param('id') id: string, @Body() dto: TournamentCheckoutDto) {
+    return this.payments.checkout(id, dto.publicReference);
   }
 
   @Post(':id/enrollments/report-transfer')
@@ -47,6 +55,13 @@ export class TournamentsPublicController {
 @UseGuards(JwtAuthGuard)
 export class TournamentsMembersController {
   constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService, private readonly payments: TournamentPaymentService) {}
+
+  @Post(':id/enrollments/checkout')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Header('Cache-Control', 'no-store')
+  checkout(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: TournamentCheckoutDto) {
+    return this.payments.checkout(id, dto.publicReference, request.user.email);
+  }
 
   @Post(':id/enrollments/report-transfer')
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
