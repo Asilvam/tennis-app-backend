@@ -1,3 +1,4 @@
+import { TournamentMpService } from './integrations/tournament-mp.service';
 import { TournamentPaymentService } from './tournament-payment.service';
 import { PlayerCategoryPointsModule } from '../player-category-points/player-category-points.module';
 import { EmailModule } from '../email/email.module';
@@ -30,6 +31,6 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
     ]),
   ],
   controllers: [TournamentsAdminController, TournamentsMembersController, TournamentsPublicController],
-  providers: [TournamentPaymentService, TournamentEnrollmentNotificationService, TournamentMaintenanceService, TournamentPersistenceService, TournamentsService, TournamentPosterService, TournamentEnrollmentService],
+  providers: [TournamentMpService, TournamentPaymentService, TournamentEnrollmentNotificationService, TournamentMaintenanceService, TournamentPersistenceService, TournamentsService, TournamentPosterService, TournamentEnrollmentService],
 })
 export class TournamentsModule {}
