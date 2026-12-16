@@ -1,3 +1,5 @@
+import { TournamentPaymentService } from './tournament-payment.service';
+import { ReportTransferDto } from './dto/report-transfer.dto';
 import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { TournamentEnrollmentService } from './tournament-enrollment.service';
 import { TournamentPosterService } from './tournament-poster.service';
@@ -7,13 +9,20 @@ import { TournamentsService } from './tournaments.service';
 
 @Controller('tournaments')
 export class TournamentsPublicController {
-  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService) {}
+  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService, private readonly payments: TournamentPaymentService) {}
 
   @Post(':id/enrollments/external')
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
   @Header('Cache-Control', 'no-store')
   enroll(@Param('id') id: string, @Body() dto: CreateEnrollmentDto) {
     return this.enrollments.create(id, dto);
+  }
+
+  @Post(':id/enrollments/report-transfer')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Header('Cache-Control', 'no-store')
+  reportTransfer(@Param('id') id: string, @Body() dto: ReportTransferDto) {
+    return this.payments.reportTransfer(id, dto.publicReference, dto.reference);
   }
 
   @Get()
@@ -37,7 +46,14 @@ export class TournamentsPublicController {
 @Controller('tournaments/members')
 @UseGuards(JwtAuthGuard)
 export class TournamentsMembersController {
-  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService) {}
+  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService, private readonly payments: TournamentPaymentService) {}
+
+  @Post(':id/enrollments/report-transfer')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Header('Cache-Control', 'private, no-store')
+  reportTransfer(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: ReportTransferDto) {
+    return this.payments.reportTransfer(id, dto.publicReference, dto.reference, request.user.email);
+  }
 
   @Get('profile')
   @Header('Cache-Control', 'private, no-store')

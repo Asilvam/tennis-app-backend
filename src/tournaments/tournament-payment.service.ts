@@ -11,6 +11,24 @@ export class TournamentPaymentService {
     private readonly members: RegisterService,
   ) {}
 
+  async reportTransfer(tournamentId: string, publicReference: string, reference: string, actorEmail?: string) {
+    if (!isObjectIdOrHexString(tournamentId)) throw new NotFoundException('Inscripción no encontrada.');
+    const bankReference = reference.trim().toUpperCase();
+    if (!bankReference) throw new BadRequestException('Referencia inválida.');
+    const actor = actorEmail ? await this.members.findOneByEmail(actorEmail) : null;
+    if (actorEmail && !actor?.statePlayer) throw new ForbiddenException('Se requiere una cuenta activa.');
+    const entry = await this.enrollments.findOne({ tournamentId, publicReference }).lean().exec();
+    const responsible = entry?.captainEmail || entry?.participants[0]?.email;
+    if (!entry || (actor ? responsible !== actor.email.trim().toLowerCase() : entry.participants.some(p => p.type === 'MEMBER')))
+      throw new NotFoundException('Inscripción no encontrada.');
+    const updated = await this.enrollments.findOneAndUpdate({
+      _id: entry._id, status: 'ACTIVE', 'payment.method': 'BANK_TRANSFER', 'payment.status': 'PENDING',
+      $or: [{ 'payment.bankReference': { $exists: false } }, { 'payment.bankReference': bankReference }],
+    }, { $set: { 'payment.bankReference': bankReference } }, { new: true, runValidators: true }).lean().exec();
+    if (!updated) throw new ConflictException('La inscripción o referencia requiere revisión administrativa.');
+    return { status: updated.payment.status, reported: true };
+  }
+
   async confirmTransfer(email: string, tournamentId: string, enrollmentId: string, reference: string, amount: number) {
     const admin = await this.members.findOneByEmail(email);
     if (!admin?.statePlayer || admin.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
