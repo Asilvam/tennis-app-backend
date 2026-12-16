@@ -1,6 +1,6 @@
 import { TournamentMpService } from './integrations/tournament-mp.service';
 import { TournamentEnrollmentNotificationService } from './tournament-enrollment-notification.service';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ServiceUnavailableException, BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
 import { RegisterService } from '../register/register.service';
@@ -14,6 +14,20 @@ export class TournamentPaymentService {
     private readonly notifications: TournamentEnrollmentNotificationService,
     private readonly mp: TournamentMpService,
   ) {}
+
+  async receiveProviderPayment(paymentId: string) {
+    const payment = await this.mp.payment(paymentId);
+    if (payment.paymentId !== paymentId || payment.purpose !== 'TOURNAMENT' ||
+        !/^tournament-[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(payment.reference) ||
+        payment.currency !== 'CLP' || payment.liveMode !== true ||
+        !Number.isSafeInteger(payment.amount) || payment.amount <= 0)
+      throw new ConflictException('Evidencia de pago inválida.');
+    const entry = await this.enrollments.findOne({ publicReference: payment.reference }).lean().exec();
+    if (!entry || entry.payment.method !== 'MERCADO_PAGO')
+      throw new NotFoundException('Inscripción de Mercado Pago no encontrada.');
+    // Do not acknowledge a callback until its financial transition is implemented.
+    throw new ServiceUnavailableException('Procesamiento financiero pendiente de habilitación.');
+  }
 
   async checkout(tournamentId: string, publicReference: string, actorEmail?: string) {
     if (!isObjectIdOrHexString(tournamentId)) throw new NotFoundException('Inscripción no encontrada.');

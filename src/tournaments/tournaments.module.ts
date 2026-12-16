@@ -1,3 +1,5 @@
+import { TournamentInternalController } from './tournament-internal.controller';
+import { InternalApiKeyGuard } from '../auth/guards/internal-api-key.guard';
 import { TournamentMpService } from './integrations/tournament-mp.service';
 import { TournamentPaymentService } from './tournament-payment.service';
 import { PlayerCategoryPointsModule } from '../player-category-points/player-category-points.module';
@@ -30,7 +32,7 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
       { name: TournamentProgramming.name, schema: TournamentProgrammingSchema },
     ]),
   ],
-  controllers: [TournamentsAdminController, TournamentsMembersController, TournamentsPublicController],
-  providers: [TournamentMpService, TournamentPaymentService, TournamentEnrollmentNotificationService, TournamentMaintenanceService, TournamentPersistenceService, TournamentsService, TournamentPosterService, TournamentEnrollmentService],
+  controllers: [TournamentInternalController, TournamentsAdminController, TournamentsMembersController, TournamentsPublicController],
+  providers: [InternalApiKeyGuard, TournamentMpService, TournamentPaymentService, TournamentEnrollmentNotificationService, TournamentMaintenanceService, TournamentPersistenceService, TournamentsService, TournamentPosterService, TournamentEnrollmentService],
 })
 export class TournamentsModule {}
