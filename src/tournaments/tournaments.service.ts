@@ -113,7 +113,14 @@ export class TournamentsService {
     if (current.published || current.sportState?.data?.drawn === true || await this.enrollments.exists({ tournamentId: id }) ||
         await this.programming.exists({ tournamentIds: id }))
       throw new ConflictException('La configuración completa solo se puede editar en borradores sin inscripciones ni programación.');
-    current.set(dto);
+    const { teamFormat, ...configuration } = dto;
+    if (dto.modality === 'TEAMS' && (!teamFormat || teamFormat.rosterSize !== dto.teamSize))
+      throw new BadRequestException('Falta la configuración de series del equipo.');
+    current.set({ ...configuration, groups: 1, qualifiers: 0, bestNext: 0,
+      sportState: { revision: (current.sportState?.revision ?? 0) + 1, schemaVersion: 1,
+        data: { slots: [], drawn: false, changes: [], groups: 1, qualifiers: 0, bestNext: false,
+          doubles: dto.modality === 'DOUBLES', ...(dto.modality === 'TEAMS' ? { teamFormat } : {}) },
+        updatedBy: current.createdBy, updatedAt: new Date() } });
     try {
       return await current.save();
     } catch (error) {
