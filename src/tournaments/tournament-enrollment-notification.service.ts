@@ -21,30 +21,7 @@ export class TournamentEnrollmentNotificationService {
         const to = entry.captainEmail || entry.participants[0]?.email;
         if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) continue;
         const payment = entry.payment.amount > 0
-          ? '<p>Importe: : Promise<void> {
-    try {
-      const entry = await this.enrollments.findById(id).lean().exec();
-      if (!entry) return;
-      const status = entry.status === 'WAITLISTED' ? 'Lista de espera. No realices pagos todavía.' :
-        entry.payment.amount === 0 ? 'Inscripción gratuita registrada.' : 'Inscripción registrada. Pago pendiente.';
-      const reference = entry.publicReference;
-      for (const [index, participant] of entry.participants.entries()) {
-        try {
-          await this.email.sendEmail({
-            to: participant.email,
-            subject: 'Inscripción a campeonato - Club de Tenis Quintero',
-            html: '<p>Hemos recibido una inscripción con tu correo.</p><p>' + status + '</p><p>Referencia: ' + reference + '</p><p>Si no reconoces esta inscripción, contacta al club.</p>',
-          }, 'tournament-receipt-' + id + '-' + index, 5000);
-        } catch {
-          this.logger.warn('Enrollment receipt delivery failed: ' + id + '/' + index);
-        }
-      }
-    } catch {
-      this.logger.warn('Enrollment receipt preparation failed: ' + id);
-    }
-  }
-}
- + entry.payment.amount + ' CLP.</p>' +
+          ? '<p>Importe: $' + entry.payment.amount + ' CLP.</p>' +
             (entry.expiresAt ? '<p>Plazo: ' + new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }).format(entry.expiresAt) + '</p>' : '')
           : '<p>Inscripción gratuita.</p>';
         await this.email.sendEmail({
