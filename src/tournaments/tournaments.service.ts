@@ -141,6 +141,28 @@ export class TournamentsService {
     }
   }
 
+  async closeRegistration(email: string, id: string) {
+    await this.admin(email);
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    const session = await this.tournaments.db.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        const current = await this.tournaments.findOneAndUpdate(
+          { _id: id, published: true, 'sportState.data.drawn': false, registrationClosedAt: { $exists: false } },
+          { $set: { 'registration.enabled': false, registrationClosedAt: new Date() }, $inc: { __v: 1 } },
+          { new: true, session },
+        ).exec();
+        const closed = current ?? await this.tournaments.findById(id).session(session).exec();
+        if (!closed) throw new NotFoundException('Campeonato no encontrado.');
+        if (!closed.registrationClosedAt) throw new ConflictException('El campeonato no admite el cierre de inscripciones.');
+        const confirmed = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE', 'payment.status': 'CONFIRMED' }).session(session);
+        const pending = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE', 'payment.status': { $ne: 'CONFIRMED' } }).session(session);
+        const waiting = await this.enrollments.countDocuments({ tournamentId: id, status: 'WAITLISTED' }).session(session);
+        return { closedAt: closed.registrationClosedAt, confirmed, pending, waiting };
+      });
+    } finally { await session.endSession(); }
+  }
+
   async publish(email: string, id: string) {
     await this.admin(email);
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');

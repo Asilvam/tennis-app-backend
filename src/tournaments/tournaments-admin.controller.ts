@@ -95,6 +95,11 @@ export class TournamentsAdminController {
     return this.payments.confirmTransfer(request.user.email, id, enrollmentId, dto.reference, dto.amount);
   }
 
+  @Post(':id/registration/close')
+  closeRegistration(@Req() request: { user: { email: string } }, @Param('id') id: string) {
+    return this.tournaments.closeRegistration(request.user.email, id);
+  }
+
   @Post(':id/publish')
   publish(@Req() request: { user: { email: string } }, @Param('id') id: string) {
     return this.tournaments.publish(request.user.email, id);
