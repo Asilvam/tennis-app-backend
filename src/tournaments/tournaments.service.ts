@@ -334,7 +334,7 @@ export class TournamentsService {
     const revisionFilter = dto.revision === 0
       ? { sportState: { $exists: false } }
       : { 'sportState.revision': dto.revision };
-    const updated = await this.tournaments.findOneAndUpdate({ _id: id, ...revisionFilter }, {
+    const updated = await this.tournaments.findOneAndUpdate({ _id: id, participantsFinalizedAt: { $exists: true }, ...revisionFilter }, {
       $set: { groups, qualifiers, bestNext: dto.bestNextCount, sportState: { revision: dto.revision + 1, schemaVersion: 1, data: dto.data, updatedBy, updatedAt: new Date() } },
       $inc: { __v: 1 },
     }, { new: true, runValidators: true }).select('sportState').lean().exec();
