@@ -163,6 +163,32 @@ export class TournamentsService {
     } finally { await session.endSession(); }
   }
 
+  async finalizeParticipants(email: string, id: string) {
+    await this.admin(email);
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    const session = await this.tournaments.db.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        const current = await this.tournaments.findOneAndUpdate(
+          { _id: id, registrationClosedAt: { $exists: true }, 'registration.enabled': false },
+          { $inc: { __v: 1 } }, { new: true, session },
+        ).exec();
+        if (!current) throw new ConflictException('Primero debes cerrar las inscripciones.');
+        const confirmed = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE', 'payment.status': 'CONFIRMED' }).session(session);
+        if (current.participantsFinalizedAt) return { finalizedAt: current.participantsFinalizedAt, confirmed };
+        if (current.sportState?.data?.drawn === true) throw new ConflictException('El campeonato ya fue sorteado.');
+        if (await this.enrollments.exists({ tournamentId: id, status: 'ACTIVE', 'payment.status': { $ne: 'CONFIRMED' } }).session(session))
+          throw new ConflictException('Existen inscripciones activas con pagos pendientes de resolución.');
+        if (confirmed < 2 || confirmed > current.capacity) throw new ConflictException('Cantidad de participantes confirmados inválida.');
+        if (confirmed < current.capacity && await this.enrollments.exists({ tournamentId: id, status: 'WAITLISTED' }).session(session))
+          throw new ConflictException('Existen cupos disponibles y participantes en lista de espera.');
+        const finalizedAt = new Date();
+        await this.tournaments.updateOne({ _id: id }, { $set: { participantsFinalizedAt: finalizedAt } }, { session }).exec();
+        return { finalizedAt, confirmed };
+      });
+    } finally { await session.endSession(); }
+  }
+
   async publish(email: string, id: string) {
     await this.admin(email);
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
