@@ -22,6 +22,8 @@ export class EnrollmentPayment {
   @Prop({ type: String, enum: ['PENDING', 'CONFIRMED', 'REVIEW_REQUIRED', 'REVERSED'], default: 'PENDING' }) status: string;
   @Prop({ type: Number, required: true, immutable: true, validate: (n: number) => Number.isSafeInteger(n) && n >= 0 }) amount: number;
   @Prop({ type: String, enum: ['CLP'], default: 'CLP' }) currency: 'CLP';
+  @Prop({ type: [{ _id: false, paymentId: { type: String, required: true }, reason: { type: String, required: true } }], default: [] })
+  issues?: { paymentId: string; reason: string }[];
   @Prop() preferenceId?: string;
   @Prop() checkoutUrl?: string;
   @Prop() checkoutStartedAt?: Date;

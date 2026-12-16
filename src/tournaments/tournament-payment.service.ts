@@ -15,6 +15,14 @@ export class TournamentPaymentService {
     private readonly mp: TournamentMpService,
   ) {}
 
+  private async recordPaymentIssue(entryId: string, paymentId: string, reason: string) {
+    const updated = await this.enrollments.findByIdAndUpdate(entryId, {
+      $addToSet: { 'payment.issues': { paymentId, reason } },
+    }, { new: true }).lean().exec();
+    if (!updated) throw new ServiceUnavailableException('No fue posible registrar la incidencia.');
+    return { status: updated.payment.status, reviewRequired: true };
+  }
+
   async receiveProviderPayment(paymentId: string) {
     const payment = await this.mp.payment(paymentId);
     if (payment.paymentId !== paymentId || payment.purpose !== 'TOURNAMENT' ||
@@ -27,7 +35,7 @@ export class TournamentPaymentService {
       throw new NotFoundException('Inscripción de Mercado Pago no encontrada.');
     if (payment.status !== 'approved') {
       if (payment.status === 'refunded' || payment.status === 'charged_back' || payment.refundedAmount > 0)
-        throw new ServiceUnavailableException('Reversión pendiente de revisión financiera.');
+        return this.recordPaymentIssue(String(entry._id), paymentId, 'REVERSAL');
       return { status: entry.payment.status };
     }
     if (entry.payment.status === 'CONFIRMED' && entry.payment.paymentId === paymentId &&
@@ -40,7 +48,9 @@ export class TournamentPaymentService {
         !entry.payment.collectorId || payment.collectorId !== entry.payment.collectorId ||
         payment.preference?.collectorId !== entry.payment.collectorId || payment.preference?.liveMode !== true ||
         !Number.isFinite(approvedAt.getTime()) || !entry.expiresAt || approvedAt > entry.expiresAt)
-      throw new ServiceUnavailableException('Pago aprobado requiere revisión financiera.');
+      return this.recordPaymentIssue(String(entry._id), paymentId,
+        entry.payment.paymentId && entry.payment.paymentId !== paymentId ? 'DUPLICATE_PAYMENT' :
+        entry.expiresAt && approvedAt > entry.expiresAt ? 'LATE_PAYMENT' : 'PAYMENT_MISMATCH');
     const updated = await this.enrollments.findOneAndUpdate({
       _id: entry._id, status: 'ACTIVE', 'payment.method': 'MERCADO_PAGO',
       'payment.status': 'PENDING', 'payment.amount': payment.amount,
@@ -52,7 +62,7 @@ export class TournamentPaymentService {
       const current = await this.enrollments.findById(entry._id).lean().exec();
       if (current?.payment.status === 'CONFIRMED' && current.payment.paymentId === paymentId)
         return { status: 'CONFIRMED' };
-      throw new ServiceUnavailableException('La inscripción cambió durante la confirmación.');
+      return this.recordPaymentIssue(String(entry._id), paymentId, 'CONCURRENT_CHANGE');
     }
     await this.notifications.paymentConfirmed(String(updated._id));
     return { status: 'CONFIRMED', confirmedAt: updated.payment.confirmedAt };
