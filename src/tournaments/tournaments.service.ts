@@ -47,17 +47,13 @@ export class TournamentsService {
     }
   }
 
-  async create(email: string, dto: CreateTournamentDto, initialSportData: Record<string, unknown>) {
+  async create(email: string, dto: CreateTournamentDto) {
     const createdBy = await this.admin(email);
     dto = { ...dto, registration: { ...dto.registration, allowExternal: dto.visibility === 'PUBLIC', externalFee: dto.visibility === 'PUBLIC' ? dto.registration.externalFee : 0 } };
     const errors = tournamentConfigurationErrors(dto);
     if (errors.length) throw new BadRequestException(errors);
-    this.validateSportData(initialSportData);
-    if (!Array.isArray(initialSportData.slots) || initialSportData.slots.length !== dto.capacity ||
-        initialSportData.drawn !== false || !Array.isArray(initialSportData.changes) || initialSportData.changes.length !== 0 ||
-        Boolean(initialSportData.teamFormat) !== (dto.modality === 'TEAMS') ||
-        Boolean(initialSportData.doubles) !== (dto.modality === 'DOUBLES'))
-      throw new BadRequestException('El estado inicial no coincide con la configuración.');
+    const initialSportData = { slots: [], drawn: false, changes: [] };
+    dto = { ...dto, groups: 1, qualifiers: 0, bestNext: 0 };
     return this.tournaments.create({ ...dto, createdBy, published: false,
       sportState: { revision: 1, schemaVersion: 1, data: initialSportData, updatedBy: createdBy, updatedAt: new Date() },
     });
