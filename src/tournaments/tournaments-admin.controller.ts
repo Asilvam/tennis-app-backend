@@ -18,6 +18,10 @@ class CreateTournamentWithSportDto extends CreateTournamentDto {
   @IsDefined() @IsObject() initialSportData: Record<string, unknown>;
 }
 
+class ChangeTournamentCategoryDto {
+  @IsString() @MaxLength(100) category: string;
+}
+
 class RenameTournamentDto {
   @IsString() @Matches(/\S/) @MaxLength(160) title: string;
 }
@@ -104,6 +108,11 @@ export class TournamentsAdminController {
   @Delete(':id')
   removeDraft(@Req() request: { user: { email: string } }, @Param('id') id: string) {
     return this.tournaments.removeDraft(request.user.email, id);
+  }
+
+  @Patch(':id/category')
+  changeCategory(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: ChangeTournamentCategoryDto) {
+    return this.tournaments.changeCategory(request.user.email, id, dto.category);
   }
 
   @Patch(':id/title')

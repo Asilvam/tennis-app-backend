@@ -76,6 +76,30 @@ export class TournamentsService {
     return { title: current.title };
   }
 
+  async changeCategory(email: string, id: string, category: string) {
+    await this.admin(email);
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    if (!['1', '2', '3', '4', 'Damas', 'Menores', 'Todo competidor'].includes(category))
+      throw new BadRequestException('Categoría de campeonato inválida.');
+    const session = await this.tournaments.db.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const current = await this.tournaments.findOneAndUpdate(
+          { _id: id, published: false, 'sportState.data.drawn': false },
+          { $set: { category }, $inc: { __v: 1 } },
+          { new: true, session, runValidators: true },
+        ).exec();
+        if (!current) throw new ConflictException('Solo se puede cambiar la categoría de un borrador sin sorteo ni publicación.');
+        if (await this.enrollments.exists({ tournamentId: id }).session(session) ||
+            await this.programming.exists({ tournamentIds: id }).session(session))
+          throw new ConflictException('El campeonato tiene inscripciones o programación.');
+      });
+      return { category };
+    } finally {
+      await session.endSession();
+    }
+  }
+
   async update(email: string, id: string, dto: CreateTournamentDto) {
     await this.admin(email);
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
@@ -86,7 +110,7 @@ export class TournamentsService {
     if (!current) throw new NotFoundException('Campeonato no encontrado.');
     // Until enrollment and scheduling transitions share a concurrency contract,
     // configuration replacement is limited to unpublished, unused drafts.
-    if (current.published || await this.enrollments.exists({ tournamentId: id }) ||
+    if (current.published || current.sportState?.data?.drawn === true || await this.enrollments.exists({ tournamentId: id }) ||
         await this.programming.exists({ tournamentIds: id }))
       throw new ConflictException('La configuración completa solo se puede editar en borradores sin inscripciones ni programación.');
     current.set(dto);
