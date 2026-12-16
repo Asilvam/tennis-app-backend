@@ -4,7 +4,7 @@ import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { TournamentPaymentService } from './tournament-payment.service';
 import { ConfirmTransferDto } from './dto/confirm-transfer.dto';
 import { TournamentEnrollmentService } from './tournament-enrollment.service';
-import { IsString, Matches, MaxLength } from 'class-validator';
+import { IsDefined, IsObject, IsString, Matches, MaxLength } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { TournamentPosterService } from './tournament-poster.service';
@@ -13,6 +13,10 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
 import { TournamentsService } from './tournaments.service';
+
+class CreateTournamentWithSportDto extends CreateTournamentDto {
+  @IsDefined() @IsObject() initialSportData: Record<string, unknown>;
+}
 
 class CancelEnrollmentDto {
   @IsString() @Matches(/\S/) @MaxLength(500) reason: string;
@@ -25,8 +29,9 @@ export class TournamentsAdminController {
   constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService, private readonly payments: TournamentPaymentService) {}
 
   @Post()
-  create(@Req() request: { user: { email: string } }, @Body() dto: CreateTournamentDto) {
-    return this.tournaments.create(request.user.email, dto);
+  create(@Req() request: { user: { email: string } }, @Body() dto: CreateTournamentWithSportDto) {
+    const { initialSportData, ...configuration } = dto;
+    return this.tournaments.create(request.user.email, configuration, initialSportData);
   }
 
   @Get()
