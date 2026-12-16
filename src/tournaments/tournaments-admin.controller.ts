@@ -8,7 +8,7 @@ import { IsDefined, IsObject, IsString, Matches, MaxLength } from 'class-validat
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { TournamentPosterService } from './tournament-poster.service';
-import { Header, UploadedFile, UseInterceptors, Body, Controller, Delete, Get, Param, Post, Put, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Header, UploadedFile, UseInterceptors, Body, Controller, Delete, Get, Param, Patch, Post, Put, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
@@ -16,6 +16,10 @@ import { TournamentsService } from './tournaments.service';
 
 class CreateTournamentWithSportDto extends CreateTournamentDto {
   @IsDefined() @IsObject() initialSportData: Record<string, unknown>;
+}
+
+class RenameTournamentDto {
+  @IsString() @Matches(/\S/) @MaxLength(160) title: string;
 }
 
 class CancelEnrollmentDto {
@@ -100,6 +104,11 @@ export class TournamentsAdminController {
   @Delete(':id')
   removeDraft(@Req() request: { user: { email: string } }, @Param('id') id: string) {
     return this.tournaments.removeDraft(request.user.email, id);
+  }
+
+  @Patch(':id/title')
+  rename(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: RenameTournamentDto) {
+    return this.tournaments.rename(request.user.email, id, dto.title);
   }
 
   @Put(':id')

@@ -63,6 +63,19 @@ export class TournamentsService {
     });
   }
 
+  async rename(email: string, id: string, title: string) {
+    await this.admin(email);
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    const name = title.trim();
+    if (!name || name.length > 160) throw new BadRequestException('Nombre inválido.');
+    const current = await this.tournaments.findOneAndUpdate(
+      { _id: id }, { $set: { title: name }, $inc: { __v: 1 } },
+      { new: true, runValidators: true },
+    ).select('title').lean().exec();
+    if (!current) throw new NotFoundException('Campeonato no encontrado.');
+    return { title: current.title };
+  }
+
   async update(email: string, id: string, dto: CreateTournamentDto) {
     await this.admin(email);
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
