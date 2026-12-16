@@ -137,13 +137,27 @@ export class TournamentsService {
     try {
       await session.withTransaction(async () => {
         const current = await this.tournaments.findOneAndUpdate(
-          { _id: id, published: false, 'sportState.data.drawn': { $ne: true }, posterPublicId: { $in: [null, ''] } },
+          { _id: id, 'sportState.data.drawn': { $ne: true }, participantsFinalizedAt: { $exists: false }, posterPublicId: { $in: [null, ''] } },
           { $inc: { __v: 1 } }, { new: true, session },
         ).exec();
-        if (!current) throw new ConflictException('Solo se pueden eliminar borradores sin publicar, sin sorteo y sin afiche.');
-        if (await this.enrollments.exists({ tournamentId: id }).session(session) ||
-            await this.programming.exists({ tournamentIds: id }).session(session))
-          throw new ConflictException('El campeonato tiene inscripciones o programación.');
+        if (!current) throw new ConflictException('Solo se pueden eliminar campeonatos sin nómina definitiva, sorteo ni afiche.');
+        if (await this.programming.exists({ tournamentIds: id }).session(session))
+          throw new ConflictException('El campeonato tiene programación.');
+        const safe = {
+          tournamentId: id, status: 'CANCELLED',
+          $or: [
+            { 'payment.amount': 0, 'payment.status': 'CONFIRMED' },
+            { 'payment.amount': { $gt: 0 }, 'payment.status': 'PENDING', 'payment.method': 'BANK_TRANSFER' },
+          ],
+          'payment.preferenceId': { $exists: false }, 'payment.checkoutUrl': { $exists: false },
+          'payment.checkoutStartedAt': { $exists: false }, 'payment.collectorId': { $exists: false },
+          'payment.paymentId': { $exists: false }, 'payment.bankReference': { $exists: false },
+          'payment.confirmedAt': { $exists: false }, 'payment.confirmedBy': { $exists: false },
+          'payment.issues.0': { $exists: false },
+        };
+        if (await this.enrollments.exists({ tournamentId: id, $nor: [safe] }).session(session))
+          throw new ConflictException('Existen inscripciones no canceladas o con historial financiero.');
+        await this.enrollments.deleteMany(safe, { session }).exec();
         await this.tournaments.deleteOne({ _id: id }, { session }).exec();
       });
       return { deleted: true };
