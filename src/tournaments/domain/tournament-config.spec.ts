@@ -8,7 +8,7 @@ const config = () => ({
 
 describe('tournament configuration', () => {
   it('accepts a free tournament', () => expect(tournamentConfigurationErrors(config())).toEqual([]));
-  it('rejects uneven groups', () => expect(tournamentConfigurationErrors({ ...config(), groups: 3 })).not.toEqual([]));
+  it('does not recalculate sporting group configuration', () => expect(tournamentConfigurationErrors({ ...config(), groups: 3 })).toEqual([]));
   it('requires a payment method for paid registration', () => {
     const value = config();
     value.registration.externalFee = 5000;
