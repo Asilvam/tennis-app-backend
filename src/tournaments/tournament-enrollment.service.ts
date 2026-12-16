@@ -38,18 +38,20 @@ export class TournamentEnrollmentService {
           $or: [{ 'participants.email': { $in: emails } }, { 'participants.memberId': { $in: memberIds } }],
         }).session(session);
         if (duplicate) throw new ConflictException('Ya existe una inscripción para uno de los participantes.');
-        await this.promoteWaiting(id, locked.capacity, locked.registration.paymentDeadlineMinutes, session);
+        const promoted = await this.promoteWaiting(id, locked.capacity, locked.registration.paymentDeadlineMinutes, session);
         const occupied = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE' }).session(session);
         const status = occupied < locked.capacity ? 'ACTIVE' : 'WAITLISTED';
         const [created] = await this.enrollments.create([{
           ...prepared, publicReference: 'tournament-' + randomUUID(), status,
           expiresAt: status === 'ACTIVE' && prepared.payment.amount > 0 ? this.deadline(locked.registration.paymentDeadlineMinutes) : undefined,
         }], { session });
-        return { id: String(created._id), publicReference: created.publicReference, status, expiresAt: created.expiresAt,
+        return { promoted, id: String(created._id), publicReference: created.publicReference, status, expiresAt: created.expiresAt,
           payment: { amount: created.payment.amount, currency: created.payment.currency, status: created.payment.status } };
       });
-      await this.notifications.receipt(result.id);
-      return result;
+      const { promoted, ...response } = result;
+      await this.notifications.promoted(promoted);
+      await this.notifications.receipt(response.id);
+      return response;
     } finally {
       await session.endSession();
     }
@@ -80,7 +82,7 @@ export class TournamentEnrollmentService {
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
     const session = await this.tournaments.db.startSession();
     try {
-      return await session.withTransaction(async () => {
+      const result = await session.withTransaction(async () => {
         const tournament = await this.tournaments.findOneAndUpdate(
           { _id: id, published: true }, { $inc: { __v: 1 } }, { session, new: true },
         ).exec();
@@ -96,6 +98,8 @@ export class TournamentEnrollmentService {
           : [];
         return { expired: expired.modifiedCount, promoted };
       });
+      await this.notifications.promoted(result.promoted);
+      return result;
     } finally {
       await session.endSession();
     }
@@ -116,7 +120,7 @@ export class TournamentEnrollmentService {
       throw new NotFoundException('Inscripción no encontrada.');
     const session = await this.tournaments.db.startSession();
     try {
-      return await session.withTransaction(async () => {
+      const result = await session.withTransaction(async () => {
         const tournament = await this.tournaments.findOneAndUpdate(
           { _id: id }, { $inc: { __v: 1 } }, { session, new: true },
         ).exec();
@@ -138,6 +142,8 @@ export class TournamentEnrollmentService {
           : [];
         return { status: entry.status, promoted };
       });
+      await this.notifications.promoted(result.promoted);
+      return result;
     } finally {
       await session.endSession();
     }
