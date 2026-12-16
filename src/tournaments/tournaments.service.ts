@@ -288,7 +288,7 @@ export class TournamentsService {
       if (dto.data.drawn !== true)
         throw new ConflictException('No se puede revertir un sorteo confirmado.');
       const previous = current.sportState.data;
-      if (groups !== previous.groups || qualifiers !== previous.qualifiers || bestNext !== previous.bestNext)
+      if (groups !== previous.groups || qualifiers !== previous.qualifiers || bestNext !== previous.bestNext || dto.bestNextCount !== current.bestNext)
         throw new ConflictException('No se puede cambiar la configuración de un cuadro sorteado.');
       const oldSlots = previous.slots as { enrollmentId?: string; seed?: number }[];
       const newSlots = dto.data.slots as { enrollmentId?: string; seed?: number }[];
@@ -314,7 +314,7 @@ export class TournamentsService {
       ? { sportState: { $exists: false } }
       : { 'sportState.revision': dto.revision };
     const updated = await this.tournaments.findOneAndUpdate({ _id: id, ...revisionFilter }, {
-      $set: { groups, qualifiers, bestNext: bestNext ? Math.max(0, 2 ** Math.ceil(Math.log2(Math.max(1, groups * qualifiers))) - groups * qualifiers) : 0, sportState: { revision: dto.revision + 1, schemaVersion: 1, data: dto.data, updatedBy, updatedAt: new Date() } },
+      $set: { groups, qualifiers, bestNext: dto.bestNextCount, sportState: { revision: dto.revision + 1, schemaVersion: 1, data: dto.data, updatedBy, updatedAt: new Date() } },
       $inc: { __v: 1 },
     }, { new: true, runValidators: true }).select('sportState').lean().exec();
     if (!updated) {
