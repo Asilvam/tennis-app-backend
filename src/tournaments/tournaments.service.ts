@@ -27,6 +27,7 @@ export class TournamentsService {
 
   async create(email: string, dto: CreateTournamentDto) {
     const createdBy = await this.admin(email);
+    dto = { ...dto, registration: { ...dto.registration, allowExternal: dto.visibility === 'PUBLIC', externalFee: dto.visibility === 'PUBLIC' ? dto.registration.externalFee : 0 } };
     const errors = tournamentConfigurationErrors(dto);
     if (errors.length) throw new BadRequestException(errors);
     return this.tournaments.create({ ...dto, createdBy, published: false });
@@ -35,6 +36,7 @@ export class TournamentsService {
   async update(email: string, id: string, dto: CreateTournamentDto) {
     await this.admin(email);
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    dto = { ...dto, registration: { ...dto.registration, allowExternal: dto.visibility === 'PUBLIC', externalFee: dto.visibility === 'PUBLIC' ? dto.registration.externalFee : 0 } };
     const errors = tournamentConfigurationErrors(dto);
     if (errors.length) throw new BadRequestException(errors);
     const current = await this.tournaments.findById(id).exec();
@@ -83,8 +85,8 @@ export class TournamentsService {
     if (!current) throw new NotFoundException('Campeonato no encontrado.');
     const errors = tournamentConfigurationErrors(current);
     if (errors.length) throw new BadRequestException(errors);
-    if (current.registration.allowExternal && current.registration.enabled && current.visibility !== 'PUBLIC')
-      throw new BadRequestException('Las inscripciones externas requieren visibilidad pública.');
+    if (current.registration.allowExternal !== (current.visibility === 'PUBLIC'))
+      throw new BadRequestException('La configuración de participación no coincide con el tipo de campeonato.');
     if (!current.published) {
       current.published = true;
       try {
@@ -97,21 +99,21 @@ export class TournamentsService {
     return current;
   }
 
-  async visibleList(member: boolean) {
-    const rows = await this.tournaments.find(this.visibleFilter(member)).select(this.publicFields()).sort({ startsAt: 1, _id: 1 }).lean().exec();
+  async visibleList(_member: boolean) {
+    const rows = await this.tournaments.find(this.visibleFilter()).select(this.publicFields()).sort({ startsAt: 1, _id: 1 }).lean().exec();
     return rows.map(({ posterPublicId, ...row }) => ({ ...row, hasPoster: Boolean(posterPublicId) }));
   }
 
-  async visibleDetail(id: string, member: boolean) {
+  async visibleDetail(id: string, _member: boolean) {
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
-    const current = await this.tournaments.findOne({ _id: id, ...this.visibleFilter(member) }).select(this.publicFields()).lean().exec();
+    const current = await this.tournaments.findOne({ _id: id, ...this.visibleFilter() }).select(this.publicFields()).lean().exec();
     if (!current) throw new NotFoundException('Campeonato no encontrado.');
     const { posterPublicId, ...row } = current;
     return { ...row, hasPoster: Boolean(posterPublicId) };
   }
 
-  private visibleFilter(member: boolean) {
-    return { published: true, visibility: { $in: member ? ['PUBLIC', 'MEMBERS'] : ['PUBLIC'] } };
+  private visibleFilter() {
+    return { published: true };
   }
 
   private publicFields() {

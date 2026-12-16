@@ -35,10 +35,10 @@ export class TournamentPosterService {
     return { hasPoster: true };
   }
 
-  async url(id: string, member: boolean) {
+  async url(id: string, _member: boolean) {
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Afiche no encontrado.');
     const current = await this.tournaments.findOne({
-      _id: id, published: true, visibility: { $in: member ? ['PUBLIC', 'MEMBERS'] : ['PUBLIC'] },
+      _id: id, published: true,
     }).select('posterPublicId posterFormat').lean().exec();
     if (!current?.posterPublicId || !current.posterFormat) throw new NotFoundException('Afiche no encontrado.');
     return this.cloudinary.protectedImageUrl(current.posterPublicId, current.posterFormat);
