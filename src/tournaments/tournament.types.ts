@@ -6,7 +6,3 @@ export type TournamentFormat = (typeof TOURNAMENT_FORMATS)[number];
 export type TournamentModality = (typeof TOURNAMENT_MODALITIES)[number];
 export type TournamentVisibility = (typeof TOURNAMENT_VISIBILITIES)[number];
 
-export interface TournamentSchedulingConfig {
-  matchDurationMinutes: number;
-  restMinutes: number;
-}

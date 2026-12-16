@@ -93,7 +93,7 @@ export class TournamentsService {
   }
 
   private publicFields() {
-    return 'title format modality visibility category capacity teamSize teamComposition groups qualifiers bestNext startsAt endsAt description rules prizes registration scoring scheduling posterPublicId';
+    return 'title format modality visibility category capacity teamSize teamComposition groups qualifiers bestNext startsAt endsAt description rules prizes registration scoring posterPublicId';
   }
 
   async sportState(email: string, id: string) {

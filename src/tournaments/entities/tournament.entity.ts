@@ -29,13 +29,6 @@ export class TournamentScoringConfig {
 const ScoringSchema = SchemaFactory.createForClass(TournamentScoringConfig);
 
 @Schema({ _id: false })
-export class TournamentScheduling {
-  @Prop(integer(1)) matchDurationMinutes: number;
-  @Prop({ ...integer(0), default: 0 }) restMinutes: number;
-}
-const SchedulingSchema = SchemaFactory.createForClass(TournamentScheduling);
-
-@Schema({ _id: false })
 export class TournamentSportState {
   @Prop({ type: Number, required: true, min: 1, validate: Number.isSafeInteger }) revision: number;
   @Prop({ type: Number, required: true, enum: [1], default: 1 }) schemaVersion: number;
@@ -70,7 +63,6 @@ export class Tournament {
   @Prop({ type: SportStateSchema, default: undefined }) sportState?: TournamentSportState;
   @Prop({ type: RegistrationSchema, required: true }) registration: TournamentRegistrationConfig;
   @Prop({ type: ScoringSchema, required: true }) scoring: TournamentScoringConfig;
-  @Prop({ type: SchedulingSchema, required: true }) scheduling: TournamentScheduling;
   @Prop({ type: MongoSchema.Types.ObjectId, required: true }) createdBy: Types.ObjectId;
 }
 export const TournamentSchema = SchemaFactory.createForClass(Tournament);

@@ -23,11 +23,6 @@ export class TournamentScoringDto {
   @IsBoolean() noAd: boolean;
 }
 
-export class TournamentSchedulingDto {
-  @IsInt() @Min(1) matchDurationMinutes: number;
-  @IsInt() @Min(0) restMinutes: number;
-}
-
 export class CategoryQuotaDto {
   @IsIn(Object.values(Category)) category: Category;
   @IsInt() @Min(1) @Max(8) count: number;
@@ -58,5 +53,5 @@ export class CreateTournamentDto {
   @IsOptional() @IsString() @MaxLength(5000) prizes?: string;
   @IsDefined() @IsObject() @ValidateNested() @Type(() => TournamentRegistrationDto) registration: TournamentRegistrationDto;
   @IsDefined() @IsObject() @ValidateNested() @Type(() => TournamentScoringDto) scoring: TournamentScoringDto;
-  @IsDefined() @IsObject() @ValidateNested() @Type(() => TournamentSchedulingDto) scheduling: TournamentSchedulingDto;
+
 }
