@@ -172,7 +172,7 @@ export class TournamentEnrollmentService {
     const participants = await Promise.all(dto.participants.map(async input => {
       const email = input.email.trim().toLowerCase();
       const member = await this.members.findOneByEmail(email);
-      if (member && (!actor || String(member._id) !== String(actor._id)))
+      if (member && (!actor || (String(member._id) !== String(actor._id) && tournament.modality !== 'TEAMS')))
         throw new BadRequestException('La inscripción de otro socio requiere autorización.');
       if (member && !member.statePlayer) throw new BadRequestException('Participante no habilitado.');
       if (member && !(await this.categories.getPlayerCategories(email)).some(row => row.isActive && row.category === input.category))
