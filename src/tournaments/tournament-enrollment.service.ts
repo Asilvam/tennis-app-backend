@@ -1,3 +1,5 @@
+import { Register } from '../register/entities/register.entity';
+import { Category } from '../register/enums/category.enum';
 import { compositionEnrollmentErrors } from './domain/team-composition';
 import { PlayerCategoryPointsService } from '../player-category-points/player-category-points.service';
 import { TournamentEnrollmentNotificationService } from './tournament-enrollment-notification.service';
@@ -20,6 +22,27 @@ export class TournamentEnrollmentService {
     private readonly categories: PlayerCategoryPointsService,
     private readonly notifications: TournamentEnrollmentNotificationService,
   ) {}
+
+  async eligibleMembers(email: string, id: string) {
+    const admin = await this.members.findOneByEmail(email);
+    if (!admin?.statePlayer || admin.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
+    if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
+    const tournament = await this.tournaments.findById(id).lean().exec();
+    if (!tournament) throw new NotFoundException('Campeonato no encontrado.');
+    const allowed = tournament.modality === 'TEAMS' ? tournament.teamComposition?.allowedCategories ?? Object.values(Category) : [tournament.category];
+    const occupied = await this.enrollments.find({ tournamentId: id, status: { $in: ['ACTIVE', 'WAITLISTED'] } }).select('participants.email participants.memberId').lean().exec();
+    const emails = occupied.flatMap(row => row.participants.map(p => p.email));
+    const ids = occupied.flatMap(row => row.participants.flatMap(p => p.memberId ? [String(p.memberId)] : []));
+    return this.tournaments.db.model<Register>(Register.name).aggregate([
+      { $match: { statePlayer: true, email: { $nin: emails, $regex: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ }, cellular: { $regex: /^\+?[0-9][0-9 ()-]{6,24}$/ }, namePlayer: { $regex: /\S/ } } },
+      { $match: { $expr: { $not: [{ $in: [{ $toString: '$_id' }, ids] }] } } },
+      { $lookup: { from: 'player_category_points', localField: 'email', foreignField: 'playerEmail', pipeline: [{ $match: { isActive: true, category: { $in: allowed } } }, { $project: { _id: 0, category: 1 } }], as: 'assignments' } },
+      { $match: { 'assignments.0': { $exists: true } } },
+      { $sort: { namePlayer: 1, _id: 1 } },
+      { $limit: 100 },
+      { $project: { namePlayer: 1, email: 1, cellular: 1, statePlayer: 1, categories: '$assignments.category' } },
+    ]).collation({ locale: 'es', strength: 1 }).exec();
+  }
 
   async createForAdmin(email: string, id: string, dto: CreateEnrollmentDto) {
     const admin = await this.members.findOneByEmail(email);

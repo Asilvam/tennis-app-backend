@@ -79,6 +79,12 @@ export class TournamentsAdminController {
     return this.enrollments.createForAdmin(request.user.email, id, dto);
   }
 
+  @Get(':id/eligible-members')
+  @Header('Cache-Control', 'private, no-store')
+  eligibleMembers(@Req() request: { user: { email: string } }, @Param('id') id: string) {
+    return this.enrollments.eligibleMembers(request.user.email, id);
+  }
+
   @Get(':id/enrollments')
   @Header('Cache-Control', 'private, no-store')
   listEnrollments(@Req() request: { user: { email: string } }, @Param('id') id: string) {
