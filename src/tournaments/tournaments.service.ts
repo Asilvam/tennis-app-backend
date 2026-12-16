@@ -26,7 +26,7 @@ export class TournamentsService {
   }
 
   private validateSportData(data: Record<string, unknown>) {
-    const allowed = new Set(['slots', 'drawn', 'changes', 'results', 'teamFormat', 'doubles',
+    const allowed = new Set(['slots', 'drawn', 'changes', 'results', 'groups', 'qualifiers', 'bestNext', 'teamFormat', 'doubles',
       'pairNamesInitialized', 'teamSeedsInitialized', 'tieOrder', 'decisions', 'series', 'suspended']);
     if (Object.keys(data).some(key => !allowed.has(key)) ||
         !Array.isArray(data.slots) || typeof data.drawn !== 'boolean' || !Array.isArray(data.changes))
@@ -270,11 +270,26 @@ export class TournamentsService {
     const updatedBy = await this.admin(email);
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
     this.validateSportData(dto.data);
+    const current = await this.detail(email, id);
+    if (!current.participantsFinalizedAt || !current.finalizedRoster)
+      throw new ConflictException('Primero debes finalizar la nómina.');
+    const { groups, qualifiers, bestNext } = dto.data;
+    if (typeof groups !== 'number' || !Number.isSafeInteger(groups) || groups < 1 ||
+        typeof qualifiers !== 'number' || !Number.isSafeInteger(qualifiers) || qualifiers < 0 ||
+        typeof bestNext !== 'boolean')
+      throw new BadRequestException('Configuración deportiva inválida.');
+    const slots = dto.data.slots as { enrollmentId?: string; name?: string }[];
+    if (!current.sportState?.data?.drawn) {
+      const expected = new Set(current.finalizedRoster.map(entry => entry.enrollmentId));
+      const occupied = slots.filter(slot => slot?.name?.trim());
+      if (occupied.length !== expected.size || occupied.some(slot => !slot.enrollmentId || !expected.delete(slot.enrollmentId)))
+        throw new ConflictException('Las posiciones no corresponden a la nómina definitiva.');
+    }
     const revisionFilter = dto.revision === 0
       ? { sportState: { $exists: false } }
       : { 'sportState.revision': dto.revision };
     const updated = await this.tournaments.findOneAndUpdate({ _id: id, ...revisionFilter }, {
-      $set: { sportState: { revision: dto.revision + 1, schemaVersion: 1, data: dto.data, updatedBy, updatedAt: new Date() } },
+      $set: { groups, qualifiers, sportState: { revision: dto.revision + 1, schemaVersion: 1, data: dto.data, updatedBy, updatedAt: new Date() } },
       $inc: { __v: 1 },
     }, { new: true, runValidators: true }).select('sportState').lean().exec();
     if (!updated) {
