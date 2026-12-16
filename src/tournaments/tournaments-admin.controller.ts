@@ -8,7 +8,7 @@ import { IsString, Matches, MaxLength } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { TournamentPosterService } from './tournament-poster.service';
-import { Header, UploadedFile, UseInterceptors, Body, Controller, Get, Param, Post, Put, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Header, UploadedFile, UseInterceptors, Body, Controller, Delete, Get, Param, Post, Put, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
@@ -90,6 +90,11 @@ export class TournamentsAdminController {
   @Post(':id/publish')
   publish(@Req() request: { user: { email: string } }, @Param('id') id: string) {
     return this.tournaments.publish(request.user.email, id);
+  }
+
+  @Delete(':id')
+  removeDraft(@Req() request: { user: { email: string } }, @Param('id') id: string) {
+    return this.tournaments.removeDraft(request.user.email, id);
   }
 
   @Put(':id')

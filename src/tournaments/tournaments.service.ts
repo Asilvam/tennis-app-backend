@@ -54,6 +54,28 @@ export class TournamentsService {
     }
   }
 
+  async removeDraft(email: string, id: string) {
+    await this.admin(email);
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
+    const session = await this.tournaments.db.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const current = await this.tournaments.findOneAndUpdate(
+          { _id: id, published: false, 'sportState.data.drawn': { $ne: true }, posterPublicId: { $in: [null, ''] } },
+          { $inc: { __v: 1 } }, { new: true, session },
+        ).exec();
+        if (!current) throw new ConflictException('Solo se pueden eliminar borradores sin publicar, sin sorteo y sin afiche.');
+        if (await this.enrollments.exists({ tournamentId: id }).session(session) ||
+            await this.programming.exists({ tournamentIds: id }).session(session))
+          throw new ConflictException('El campeonato tiene inscripciones o programación.');
+        await this.tournaments.deleteOne({ _id: id }, { session }).exec();
+      });
+      return { deleted: true };
+    } finally {
+      await session.endSession();
+    }
+  }
+
   async publish(email: string, id: string) {
     await this.admin(email);
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
