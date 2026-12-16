@@ -52,3 +52,5 @@ TournamentEnrollmentSchema.index({ tournamentId: 1, status: 1, expiresAt: 1 });
 TournamentEnrollmentSchema.index({ publicReference: 1 }, { unique: true });
 TournamentEnrollmentSchema.index({ tournamentId: 1, status: 1, createdAt: 1 });
 TournamentEnrollmentSchema.index({ 'payment.paymentId': 1 }, { unique: true, partialFilterExpression: { 'payment.paymentId': { $type: 'string', $gt: '' } } });
+
+TournamentEnrollmentSchema.index({ 'payment.bankReference': 1 }, { unique: true, partialFilterExpression: { 'payment.bankReference': { $type: 'string', $gt: '' }, 'payment.status': 'CONFIRMED' } });

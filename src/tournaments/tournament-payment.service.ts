@@ -1,0 +1,47 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, isObjectIdOrHexString } from 'mongoose';
+import { RegisterService } from '../register/register.service';
+import { TournamentEnrollment } from './entities/tournament-enrollment.entity';
+
+@Injectable()
+export class TournamentPaymentService {
+  constructor(
+    @InjectModel(TournamentEnrollment.name) private readonly enrollments: Model<TournamentEnrollment>,
+    private readonly members: RegisterService,
+  ) {}
+
+  async confirmTransfer(email: string, tournamentId: string, enrollmentId: string, reference: string, amount: number) {
+    const admin = await this.members.findOneByEmail(email);
+    if (!admin?.statePlayer || admin.role !== 'admin') throw new ForbiddenException('Se requiere un administrador activo.');
+    if (!isObjectIdOrHexString(tournamentId) || !isObjectIdOrHexString(enrollmentId))
+      throw new NotFoundException('Inscripción no encontrada.');
+    const bankReference = reference.trim().toUpperCase();
+    if (!bankReference || !Number.isSafeInteger(amount) || amount <= 0)
+      throw new BadRequestException('Referencia o importe inválido.');
+    const filter = { _id: enrollmentId, tournamentId };
+    const entry = await this.enrollments.findOne(filter).lean().exec();
+    if (!entry) throw new NotFoundException('Inscripción no encontrada.');
+    if (entry.payment.method !== 'BANK_TRANSFER' || entry.payment.amount !== amount)
+      throw new ConflictException('El método o importe no coincide con la inscripción.');
+    if (entry.status !== 'ACTIVE') throw new ConflictException('La inscripción no está activa. Requiere revisión manual.');
+    if (entry.payment.status === 'CONFIRMED' && entry.payment.bankReference === bankReference)
+      return { status: 'CONFIRMED', confirmedAt: entry.payment.confirmedAt };
+    try {
+      const updated = await this.enrollments.findOneAndUpdate({
+        ...filter, status: 'ACTIVE', 'payment.method': 'BANK_TRANSFER', 'payment.status': 'PENDING',
+        'payment.amount': amount,
+        $or: [{ 'payment.bankReference': { $exists: false } }, { 'payment.bankReference': bankReference }],
+      }, { $set: {
+        'payment.status': 'CONFIRMED', 'payment.bankReference': bankReference,
+        'payment.confirmedAt': new Date(), 'payment.confirmedBy': admin._id,
+      } }, { new: true, runValidators: true }).lean().exec();
+      if (!updated) throw new ConflictException('El pago cambió o requiere revisión.');
+      return { status: updated.payment.status, confirmedAt: updated.payment.confirmedAt };
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000)
+        throw new ConflictException('La referencia bancaria ya fue utilizada.');
+      throw error;
+    }
+  }
+}

@@ -1,3 +1,5 @@
+import { TournamentPaymentService } from './tournament-payment.service';
+import { ConfirmTransferDto } from './dto/confirm-transfer.dto';
 import { TournamentEnrollmentService } from './tournament-enrollment.service';
 import { IsString, Matches, MaxLength } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -17,7 +19,7 @@ class CancelEnrollmentDto {
 @UseGuards(JwtAuthGuard, AdminGuard)
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
 export class TournamentsAdminController {
-  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService) {}
+  constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService, private readonly payments: TournamentPaymentService) {}
 
   @Post()
   create(@Req() request: { user: { email: string } }, @Body() dto: CreateTournamentDto) {
@@ -44,6 +46,11 @@ export class TournamentsAdminController {
   @Post(':id/enrollments/:enrollmentId/cancel')
   cancelEnrollment(@Req() request: { user: { email: string } }, @Param('id') id: string, @Param('enrollmentId') enrollmentId: string, @Body() dto: CancelEnrollmentDto) {
     return this.enrollments.cancel(request.user.email, id, enrollmentId, dto.reason);
+  }
+
+  @Post(':id/enrollments/:enrollmentId/confirm-transfer')
+  confirmTransfer(@Req() request: { user: { email: string } }, @Param('id') id: string, @Param('enrollmentId') enrollmentId: string, @Body() dto: ConfirmTransferDto) {
+    return this.payments.confirmTransfer(request.user.email, id, enrollmentId, dto.reference, dto.amount);
   }
 
   @Post(':id/publish')
