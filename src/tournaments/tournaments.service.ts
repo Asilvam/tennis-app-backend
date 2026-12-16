@@ -174,19 +174,49 @@ export class TournamentsService {
           { $inc: { __v: 1 } }, { new: true, session },
         ).exec();
         if (!current) throw new ConflictException('Primero debes cerrar las inscripciones.');
-        const confirmed = await this.enrollments.countDocuments({ tournamentId: id, status: 'ACTIVE', 'payment.status': 'CONFIRMED' }).session(session);
-        if (current.participantsFinalizedAt) return { finalizedAt: current.participantsFinalizedAt, confirmed };
+        if (current.participantsFinalizedAt) {
+          if (!current.finalizedRoster) throw new ConflictException('La nómina cerrada no tiene una copia definitiva.');
+          return { finalizedAt: current.participantsFinalizedAt, confirmed: current.finalizedRoster.length };
+        }
+        const entries = await this.enrollments.find({ tournamentId: id, status: 'ACTIVE', 'payment.status': 'CONFIRMED' })
+          .sort({ createdAt: 1, _id: 1 }).session(session).lean().exec();
+        const confirmed = entries.length;
         if (current.sportState?.data?.drawn === true) throw new ConflictException('El campeonato ya fue sorteado.');
         if (await this.enrollments.exists({ tournamentId: id, status: 'ACTIVE', 'payment.status': { $ne: 'CONFIRMED' } }).session(session))
           throw new ConflictException('Existen inscripciones activas con pagos pendientes de resolución.');
         if (confirmed < 2 || confirmed > current.capacity) throw new ConflictException('Cantidad de participantes confirmados inválida.');
         if (confirmed < current.capacity && await this.enrollments.exists({ tournamentId: id, status: 'WAITLISTED' }).session(session))
           throw new ConflictException('Existen cupos disponibles y participantes en lista de espera.');
+        const expected = current.modality === 'SINGLES' ? 1 : current.modality === 'DOUBLES' ? 2 : current.teamSize;
+        const identities = new Set<string>();
+        const finalizedRoster = entries.map(entry => {
+          if (!expected || entry.participants.length !== expected || (current.modality === 'TEAMS' && !entry.teamName?.trim()))
+            throw new ConflictException('Existe una inscripción con composición inválida.');
+          return {
+            enrollmentId: String(entry._id),
+            teamName: entry.teamName,
+            participants: entry.participants.map(player => {
+              const email = player.email.trim().toLowerCase();
+              const keys = ['email:' + email, ...(player.memberId ? ['member:' + String(player.memberId)] : [])];
+              if (!email || !player.name.trim() || keys.some(key => identities.has(key)))
+                throw new ConflictException('La nómina contiene participantes inválidos o duplicados.');
+              keys.forEach(key => identities.add(key));
+              return { name: player.name, category: player.category ?? current.category };
+            }),
+          };
+        });
         const finalizedAt = new Date();
-        await this.tournaments.updateOne({ _id: id }, { $set: { participantsFinalizedAt: finalizedAt } }, { session }).exec();
+        await this.tournaments.updateOne({ _id: id }, { $set: { participantsFinalizedAt: finalizedAt, finalizedRoster } }, { session }).exec();
         return { finalizedAt, confirmed };
       });
     } finally { await session.endSession(); }
+  }
+
+  async finalizedParticipants(email: string, id: string) {
+    const current = await this.detail(email, id);
+    if (!current.participantsFinalizedAt || !current.finalizedRoster)
+      throw new ConflictException('La nómina definitiva todavía no está disponible.');
+    return { finalizedAt: current.participantsFinalizedAt, roster: current.finalizedRoster };
   }
 
   async publish(email: string, id: string) {

@@ -100,6 +100,12 @@ export class TournamentsAdminController {
     return this.tournaments.closeRegistration(request.user.email, id);
   }
 
+  @Get(':id/registration/finalized-roster')
+  @Header('Cache-Control', 'private, no-store')
+  finalizedParticipants(@Req() request: { user: { email: string } }, @Param('id') id: string) {
+    return this.tournaments.finalizedParticipants(request.user.email, id);
+  }
+
   @Post(':id/registration/finalize')
   finalizeParticipants(@Req() request: { user: { email: string } }, @Param('id') id: string) {
     return this.tournaments.finalizeParticipants(request.user.email, id);
