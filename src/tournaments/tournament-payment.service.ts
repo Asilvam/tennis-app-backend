@@ -58,6 +58,22 @@ export class TournamentPaymentService {
     return { status: 'CONFIRMED', confirmedAt: updated.payment.confirmedAt };
   }
 
+  async reconcile(tournamentId: string, publicReference: string, actorEmail?: string, administrative = false) {
+    if (!isObjectIdOrHexString(tournamentId)) throw new NotFoundException('Inscripción no encontrada.');
+    const actor = actorEmail ? await this.members.findOneByEmail(actorEmail) : null;
+    if ((actorEmail && !actor?.statePlayer) || (administrative && actor?.role !== 'admin'))
+      throw new ForbiddenException('Acceso no autorizado.');
+    const entry = await this.enrollments.findOne({ tournamentId, publicReference }).lean().exec();
+    if (!entry || (!administrative && (actor
+      ? !entry.participants.some(p => p.type === 'MEMBER' && p.email === actor.email.trim().toLowerCase())
+      : entry.participants.some(p => p.type === 'MEMBER'))))
+      throw new NotFoundException('Inscripción no encontrada.');
+    if (entry.payment.method !== 'MERCADO_PAGO' || entry.payment.amount <= 0)
+      throw new ConflictException('La inscripción no corresponde a un pago de Mercado Pago.');
+    const result = await this.mp.reconcile(entry.publicReference);
+    return { queued: result.queued, providerStatus: result.status, status: entry.payment.status };
+  }
+
   async checkout(tournamentId: string, publicReference: string, actorEmail?: string) {
     if (!isObjectIdOrHexString(tournamentId)) throw new NotFoundException('Inscripción no encontrada.');
     const actor = actorEmail ? await this.members.findOneByEmail(actorEmail) : null;

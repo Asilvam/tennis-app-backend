@@ -1,3 +1,4 @@
+import { TournamentCheckoutDto } from './dto/tournament-checkout.dto';
 import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { TournamentPaymentService } from './tournament-payment.service';
 import { ConfirmTransferDto } from './dto/confirm-transfer.dto';
@@ -36,6 +37,12 @@ export class TournamentsAdminController {
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
   poster(@Req() request: { user: { email: string } }, @Param('id') id: string, @UploadedFile() file: Express.Multer.File) {
     return this.posters.upload(request.user.email, id, file);
+  }
+
+  @Post(':id/enrollments/reconcile')
+  @Header('Cache-Control', 'private, no-store')
+  reconcile(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: TournamentCheckoutDto) {
+    return this.payments.reconcile(id, dto.publicReference, request.user.email, true);
   }
 
   @Get(':id/finances')

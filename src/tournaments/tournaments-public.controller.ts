@@ -19,6 +19,13 @@ export class TournamentsPublicController {
     return this.enrollments.create(id, dto);
   }
 
+  @Post(':id/enrollments/reconcile')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Header('Cache-Control', 'no-store')
+  reconcile(@Param('id') id: string, @Body() dto: TournamentCheckoutDto) {
+    return this.payments.reconcile(id, dto.publicReference);
+  }
+
   @Post(':id/enrollments/checkout')
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
   @Header('Cache-Control', 'no-store')
@@ -55,6 +62,13 @@ export class TournamentsPublicController {
 @UseGuards(JwtAuthGuard)
 export class TournamentsMembersController {
   constructor(private readonly tournaments: TournamentsService, private readonly posters: TournamentPosterService, private readonly enrollments: TournamentEnrollmentService, private readonly payments: TournamentPaymentService) {}
+
+  @Post(':id/enrollments/reconcile')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  @Header('Cache-Control', 'no-store')
+  reconcile(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: TournamentCheckoutDto) {
+    return this.payments.reconcile(id, dto.publicReference, request.user.email);
+  }
 
   @Post(':id/enrollments/checkout')
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
