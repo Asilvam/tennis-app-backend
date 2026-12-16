@@ -1,3 +1,4 @@
+import { MembershipBillingModule } from '../membership-billing/membership-billing.module';
 import { TournamentInternalController } from './tournament-internal.controller';
 import { InternalApiKeyGuard } from '../auth/guards/internal-api-key.guard';
 import { TournamentMpService } from './integrations/tournament-mp.service';
@@ -23,6 +24,7 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
 @Module({
   imports: [
     RegisterModule,
+    MembershipBillingModule,
     PlayerCategoryPointsModule,
     EmailModule,
     CloudinaryModule,

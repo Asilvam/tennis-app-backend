@@ -1,3 +1,5 @@
+import { BillingPortalService } from '../membership-billing/billing-portal.service';
+import { MembershipBillingService } from '../membership-billing/membership-billing.service';
 import { Register } from '../register/entities/register.entity';
 import { Category } from '../register/enums/category.enum';
 import { compositionEnrollmentErrors } from './domain/team-composition';
@@ -21,6 +23,8 @@ export class TournamentEnrollmentService {
     private readonly members: RegisterService,
     private readonly categories: PlayerCategoryPointsService,
     private readonly notifications: TournamentEnrollmentNotificationService,
+    private readonly billingPortal: BillingPortalService,
+    private readonly billing: MembershipBillingService,
   ) {}
 
   async eligibleMembers(email: string, id: string) {
@@ -180,10 +184,17 @@ export class TournamentEnrollmentService {
     }
   }
 
+  private async memberEnrollmentAccess(memberId: string) {
+    if (!this.billingPortal.enabled()) return { canEnroll: true, enrollmentBlockReason: null };
+    const financial = await this.billing.assessHouseholdFinancialAccess(memberId);
+    const blocked = financial.hasOverdueDues || financial.householdHasOverdueDues;
+    return { canEnroll: !blocked, enrollmentBlockReason: blocked ? 'OVERDUE_DUES' : null };
+  }
+
   async memberProfile(email: string) {
     const member = await this.members.findOneByEmail(email.trim().toLowerCase());
     if (!member?.statePlayer) throw new ForbiddenException('Se requiere una cuenta activa.');
-    return { name: member.namePlayer, email: member.email, cellular: member.cellular };
+    return { name: member.namePlayer, email: member.email, cellular: member.cellular, ...await this.memberEnrollmentAccess(String(member._id)) };
   }
 
   // The tournament version is updated first to serialize enrollment writers.
@@ -212,6 +223,8 @@ export class TournamentEnrollmentService {
       if (member && !administrative && (!actor || (String(member._id) !== String(actor._id) && tournament.modality !== 'TEAMS')))
         throw new BadRequestException('La inscripción de otro socio requiere autorización.');
       if (member && !member.statePlayer) throw new BadRequestException('Participante no habilitado.');
+      if (member && !administrative && !(await this.memberEnrollmentAccess(String(member._id))).canEnroll)
+        throw new ForbiddenException({ code: 'OVERDUE_DUES', message: 'El participante tiene mensualidades vencidas pendientes de pago.' });
       if (member && !(await this.categories.getPlayerCategories(email)).some(row => row.isActive && row.category === input.category))
         throw new BadRequestException('Categoría no activa para el socio.');
       return {
