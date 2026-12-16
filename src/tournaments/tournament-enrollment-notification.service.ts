@@ -34,6 +34,22 @@ export class TournamentEnrollmentNotificationService {
     }
   }
 
+  async paymentConfirmed(id: string): Promise<void> {
+    try {
+      const entry = await this.enrollments.findById(id).lean().exec();
+      if (!entry || entry.payment.status !== 'CONFIRMED') return;
+      const to = entry.captainEmail || entry.participants[0]?.email;
+      if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return;
+      await this.email.sendEmail({
+        to,
+        subject: 'Pago confirmado - Club de Tenis Quintero',
+        html: '<p>El pago de tu inscripción ha sido confirmado.</p><p>Importe: ' + entry.payment.amount + ' CLP.</p><p>Referencia: ' + entry.publicReference + '</p>',
+      }, 'tournament-payment-confirmed-' + id, 5000);
+    } catch {
+      this.logger.warn('Enrollment payment notification failed: ' + id);
+    }
+  }
+
   async receipt(id: string): Promise<void> {
     try {
       const entry = await this.enrollments.findById(id).lean().exec();

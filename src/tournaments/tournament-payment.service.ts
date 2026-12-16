@@ -1,3 +1,4 @@
+import { TournamentEnrollmentNotificationService } from './tournament-enrollment-notification.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
@@ -9,6 +10,7 @@ export class TournamentPaymentService {
   constructor(
     @InjectModel(TournamentEnrollment.name) private readonly enrollments: Model<TournamentEnrollment>,
     private readonly members: RegisterService,
+    private readonly notifications: TournamentEnrollmentNotificationService,
   ) {}
 
   async reportTransfer(tournamentId: string, publicReference: string, reference: string, actorEmail?: string) {
@@ -55,6 +57,7 @@ export class TournamentPaymentService {
         'payment.confirmedAt': new Date(), 'payment.confirmedBy': admin._id,
       } }, { new: true, runValidators: true }).lean().exec();
       if (!updated) throw new ConflictException('El pago cambió o requiere revisión.');
+      await this.notifications.paymentConfirmed(String(updated._id));
       return { status: updated.payment.status, confirmedAt: updated.payment.confirmedAt };
     } catch (error) {
       if ((error as { code?: number }).code === 11000)
