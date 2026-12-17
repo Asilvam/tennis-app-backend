@@ -19,6 +19,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Tournament, TournamentSchema } from './entities/tournament.entity';
 import { TournamentEnrollment, TournamentEnrollmentSchema } from './entities/tournament-enrollment.entity';
+import { TournamentProgrammingDrafts, TournamentProgrammingDraftsSchema } from './entities/tournament-programming-drafts.entity';
 import { TournamentProgramming, TournamentProgrammingSchema } from './entities/tournament-programming.entity';
 
 @Module({
@@ -32,6 +33,7 @@ import { TournamentProgramming, TournamentProgrammingSchema } from './entities/t
       { name: Tournament.name, schema: TournamentSchema },
       { name: TournamentEnrollment.name, schema: TournamentEnrollmentSchema },
       { name: TournamentProgramming.name, schema: TournamentProgrammingSchema },
+      { name: TournamentProgrammingDrafts.name, schema: TournamentProgrammingDraftsSchema },
     ]),
   ],
   controllers: [TournamentInternalController, TournamentsAdminController, TournamentsMembersController, TournamentsPublicController],

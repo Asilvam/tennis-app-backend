@@ -4,7 +4,7 @@ import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { TournamentPaymentService } from './tournament-payment.service';
 import { ConfirmTransferDto } from './dto/confirm-transfer.dto';
 import { TournamentEnrollmentService } from './tournament-enrollment.service';
-import { IsIn, IsString, Matches, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { TournamentPosterService } from './tournament-poster.service';
@@ -16,6 +16,11 @@ import { TournamentsService } from './tournaments.service';
 
 class ChangeTournamentCategoryDto {
   @IsString() @MaxLength(100) category: string;
+}
+
+class SaveProgrammingDraftsDto {
+  @IsInt() @Min(0) revision: number;
+  @IsArray() @ArrayMaxSize(128) plans: unknown[];
 }
 
 class ChangeTournamentDatesDto {
@@ -159,9 +164,21 @@ export class TournamentsAdminController {
     return this.tournaments.rename(request.user.email, id, dto.title);
   }
 
+  @Put('programming-drafts')
+  @Header('Cache-Control', 'private, no-store')
+  saveProgrammingDrafts(@Req() request: { user: { email: string } }, @Body() dto: SaveProgrammingDraftsDto) {
+    return this.tournaments.saveProgrammingDrafts(request.user.email, dto.revision, dto.plans);
+  }
+
   @Put(':id')
   update(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: CreateTournamentDto) {
     return this.tournaments.update(request.user.email, id, dto);
+  }
+
+  @Get('programming-drafts')
+  @Header('Cache-Control', 'private, no-store')
+  listProgrammingDrafts(@Req() request: { user: { email: string } }) {
+    return this.tournaments.listProgrammingDrafts(request.user.email);
   }
 
   @Get(':id')

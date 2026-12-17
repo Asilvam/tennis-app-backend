@@ -5,6 +5,8 @@ import { Model, isObjectIdOrHexString } from 'mongoose';
 import { RegisterService } from '../register/register.service';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
 import { TournamentEnrollment } from './entities/tournament-enrollment.entity';
+import { TournamentProgrammingDrafts } from './entities/tournament-programming-drafts.entity';
+import { validateProgrammingDrafts, type OfficialPeriod } from './domain/programming-drafts';
 import { TournamentProgramming } from './entities/tournament-programming.entity';
 import { Tournament } from './entities/tournament.entity';
 import { validateDateChange } from './domain/tournament-dates';
@@ -16,6 +18,7 @@ export class TournamentsService {
     @InjectModel(Tournament.name) private readonly tournaments: Model<Tournament>,
     @InjectModel(TournamentEnrollment.name) private readonly enrollments: Model<TournamentEnrollment>,
     @InjectModel(TournamentProgramming.name) private readonly programming: Model<TournamentProgramming>,
+    @InjectModel(TournamentProgrammingDrafts.name) private readonly programmingDrafts: Model<TournamentProgrammingDrafts>,
     private readonly members: RegisterService,
   ) {}
 
@@ -77,6 +80,40 @@ export class TournamentsService {
     return { title: current.title };
   }
 
+  async listProgrammingDrafts(email: string) {
+    await this.admin(email);
+    const current = await this.programmingDrafts.findById('ctq').lean().exec();
+    return { revision: current?.revision ?? 0, plans: current?.plans ?? [] };
+  }
+
+  async saveProgrammingDrafts(email: string, revision: number, input: unknown[]) {
+    const updatedBy = await this.admin(email);
+    const current = await this.programmingDrafts.findById('ctq').lean().exec();
+    if ((current?.revision ?? 0) !== revision)
+      throw new ConflictException('La programación cambió en otro equipo. Recarga antes de guardar.');
+    const championships = await this.tournaments.find({ 'sportState.data.drawn': true }).select('startsAt endsAt').lean().exec();
+    const periods = new Map<string, OfficialPeriod>(championships.map((row): [string, OfficialPeriod] => {
+      const from = row.startsAt?.toISOString().slice(0,10);
+      const to = row.endsAt?.toISOString().slice(0,10);
+      return [String(row._id), from && to && from <= to ? { from,to } : null];
+    }));
+    let plans: ReturnType<typeof validateProgrammingDrafts>;
+    try { plans = validateProgrammingDrafts(input, periods, current?.plans); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Programación inválida.'); }
+    try {
+      const saved = await this.programmingDrafts.findOneAndUpdate(
+        { _id: 'ctq', revision },
+        { $set: { plans, updatedBy }, $inc: { revision: 1 } },
+        { new: true, upsert: revision === 0, runValidators: true, setDefaultsOnInsert: false },
+      ).lean().exec();
+      if (!saved) throw new ConflictException('La programación cambió en otro equipo. Recarga antes de guardar.');
+      return { revision: saved.revision, plans: saved.plans };
+    } catch (error) {
+      if (error?.code === 11000) throw new ConflictException('La programación cambió en otro equipo. Recarga antes de guardar.');
+      throw error;
+    }
+  }
+
   async changeDates(email: string, id: string, dto: { startsAt: string; endsAt: string; expectedStart: string; expectedEnd: string }) {
     await this.admin(email);
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('Identificador inválido.');
@@ -93,6 +130,11 @@ export class TournamentsService {
       return { startsAt: oldStart, endsAt: oldEnd };
     if (await this.programming.exists({ tournamentIds: id }))
       throw new ConflictException('Existe una programación en el servidor. Debe reprogramarse junto con sus reservas.');
+    const draftCatalog = await this.programmingDrafts.findById('ctq').lean().exec();
+    if (draftCatalog?.plans.some(plan => plan.drawIds.includes(id) && plan.fixedMatchIds?.some(key => {
+      const turn = plan.assignments[key];
+      return key.startsWith(id + ':') && turn && (turn.date < dto.startsAt || turn.date > dto.endsAt);
+    }))) throw new ConflictException('Las nuevas fechas excluyen un turno aceptado. Quita la aceptación antes de cambiar el período.');
     current.startsAt = new Date(dto.startsAt + 'T00:00:00Z');
     current.endsAt = new Date(dto.endsAt + 'T00:00:00Z');
     try {
