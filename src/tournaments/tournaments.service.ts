@@ -9,6 +9,7 @@ import { TournamentProgrammingDrafts } from './entities/tournament-programming-d
 import { validateProgrammingDrafts, type OfficialPeriod } from './domain/programming-drafts';
 import { TournamentProgramming } from './entities/tournament-programming.entity';
 import { Tournament } from './entities/tournament.entity';
+import { publicRegistration } from './domain/public-registration';
 import { validateDateChange } from './domain/tournament-dates';
 import { tournamentConfigurationErrors } from './domain/tournament-config';
 
@@ -336,17 +337,36 @@ export class TournamentsService {
     return current;
   }
 
+  private async publicCounts(ids: unknown[]) {
+    if (!ids.length) return new Map<string, { active: number; confirmed: number; waiting: number }>();
+    const counts = await this.enrollments.aggregate<{ _id: unknown; active: number; confirmed: number; waiting: number }>([
+      { $match: { tournamentId: { $in: ids }, status: { $in: ['ACTIVE', 'WAITLISTED'] } } },
+      { $group: { _id: '$tournamentId',
+        active: { $sum: { $cond: [{ $eq: ['$status','ACTIVE'] }, 1, 0] } },
+        confirmed: { $sum: { $cond: [{ $and: [{ $eq: ['$status','ACTIVE'] }, { $eq: ['$payment.status','CONFIRMED'] }] }, 1, 0] } },
+        waiting: { $sum: { $cond: [{ $eq: ['$status','WAITLISTED'] }, 1, 0] } },
+      } },
+    ]).exec();
+    return new Map<string, { active: number; confirmed: number; waiting: number }>(counts.map(row => [String(row._id), { active: row.active, confirmed: row.confirmed, waiting: row.waiting }]));
+  }
+
   async visibleList(_member: boolean) {
     const rows = await this.tournaments.find(this.visibleFilter()).select(this.publicFields()).sort({ startsAt: 1, _id: 1 }).lean().exec();
-    return rows.map(({ posterPublicId, ...row }) => ({ ...row, hasPoster: Boolean(posterPublicId) }));
+    const counts = await this.publicCounts(rows.map(row => row._id));
+    const now = new Date();
+    return rows.map(({ posterPublicId, ...row }) => ({
+      ...row, hasPoster: Boolean(posterPublicId),
+      ...publicRegistration(row, counts.get(String(row._id)), now),
+    }));
   }
 
   async visibleDetail(id: string, _member: boolean) {
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Campeonato no encontrado.');
     const current = await this.tournaments.findOne({ _id: id, ...this.visibleFilter() }).select(this.publicFields()).lean().exec();
     if (!current) throw new NotFoundException('Campeonato no encontrado.');
+    const counts = await this.publicCounts([current._id]);
     const { posterPublicId, ...row } = current;
-    return { ...row, hasPoster: Boolean(posterPublicId) };
+    return { ...row, hasPoster: Boolean(posterPublicId), ...publicRegistration(row, counts.get(String(current._id)), new Date()) };
   }
 
   private visibleFilter() {
@@ -354,7 +374,7 @@ export class TournamentsService {
   }
 
   private publicFields() {
-    return 'title format modality visibility category capacity teamSize teamComposition groups qualifiers bestNext startsAt endsAt description rules prizes registration scoring posterPublicId';
+    return 'title format modality visibility category capacity teamSize teamComposition groups qualifiers bestNext startsAt endsAt description rules prizes registration scoring posterPublicId registrationClosedAt participantsFinalizedAt';
   }
 
   async sportState(email: string, id: string) {

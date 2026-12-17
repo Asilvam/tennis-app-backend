@@ -41,6 +41,7 @@ export class TournamentsPublicController {
   }
 
   @Get()
+  @Header('Cache-Control', 'no-store')
   list() {
     return this.tournaments.visibleList(false);
   }
@@ -53,6 +54,7 @@ export class TournamentsPublicController {
   }
 
   @Get(':id')
+  @Header('Cache-Control', 'no-store')
   detail(@Param('id') id: string) {
     return this.tournaments.visibleDetail(id, false);
   }
@@ -82,6 +84,12 @@ export class TournamentsMembersController {
   @Header('Cache-Control', 'private, no-store')
   reportTransfer(@Req() request: { user: { email: string } }, @Param('id') id: string, @Body() dto: ReportTransferDto) {
     return this.payments.reportTransfer(id, dto.publicReference, dto.reference, request.user.email);
+  }
+
+  @Get('enrollments/me')
+  @Header('Cache-Control', 'private, no-store')
+  mine(@Req() request: { user: { email: string } }) {
+    return this.enrollments.mine(request.user.email);
   }
 
   @Get('profile')

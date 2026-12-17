@@ -200,7 +200,25 @@ export class TournamentEnrollmentService {
   async memberProfile(email: string) {
     const member = await this.members.findOneByEmail(email.trim().toLowerCase());
     if (!member?.statePlayer) throw new ForbiddenException('Se requiere una cuenta activa.');
-    return { name: member.namePlayer, email: member.email, cellular: member.cellular, ...await this.memberEnrollmentAccess(String(member._id)) };
+    const categories = (await this.categories.getPlayerCategories(member.email)).filter(row => row.isActive).map(row => row.category);
+    return { name: member.namePlayer, email: member.email, cellular: member.cellular, categories, ...await this.memberEnrollmentAccess(String(member._id)) };
+  }
+
+  // Only the authenticated participant may recover their enrollment and payment reference.
+  async mine(email: string) {
+    const member = await this.members.findOneByEmail(email.trim().toLowerCase());
+    if (!member?.statePlayer) throw new ForbiddenException('Se requiere una cuenta activa.');
+    const rows = await this.enrollments.find({ participants: { $elemMatch: { type: 'MEMBER', memberId: member._id } } })
+      .select('tournamentId publicReference status expiresAt teamName captainEmail participants.name participants.email participants.category payment.amount payment.currency payment.method payment.status payment.bankReference')
+      .sort({ createdAt: -1, _id: -1 }).lean().exec();
+    return rows.map(row => ({
+      id: String(row._id), tournamentId: String(row.tournamentId), publicReference: row.publicReference,
+      status: row.status, expiresAt: row.expiresAt, teamName: row.teamName,
+      participants: row.participants.map(p => ({ name: p.name, category: p.category })),
+      canReportTransfer: (row.captainEmail ?? row.participants[0]?.email) === member.email.trim().toLowerCase(),
+      payment: { amount: row.payment.amount, currency: row.payment.currency, method: row.payment.method,
+        status: row.payment.status, transferReported: !!row.payment.bankReference },
+    }));
   }
 
   // The tournament version is updated first to serialize enrollment writers.
@@ -212,11 +230,13 @@ export class TournamentEnrollmentService {
       _id: id, published: true, visibility: { $in: actor || administrative ? ['PUBLIC', 'MEMBERS'] : ['PUBLIC'] },
     }).session(session || null).exec();
     if (!tournament) throw new NotFoundException('Campeonato no encontrado.');
-    if (!registrationOpen(tournament.published, tournament.registration, now))
+    if (tournament.registrationClosedAt || tournament.participantsFinalizedAt || !registrationOpen(tournament.published, tournament.registration, now))
       throw new BadRequestException('Las inscripciones no están abiertas.');
     if (dto.rulesAccepted !== true) throw new BadRequestException('Debes aceptar el reglamento.');
     const expected = tournament.modality === 'SINGLES' ? 1 : tournament.modality === 'DOUBLES' ? 2 : tournament.teamSize;
     if (dto.participants.length !== expected) throw new BadRequestException('Cantidad de participantes incorrecta.');
+    if (actor && tournament.modality === 'SINGLES' && (tournament.category === 'Todo competidor' ? dto.participants[0]?.category === Category.DOBLES : dto.participants[0]?.category !== tournament.category))
+      throw new BadRequestException('Categoría de inscripción incorrecta.');
     const teamName = dto.teamName?.trim();
     const captainEmail = dto.captainEmail?.trim().toLowerCase();
     if (tournament.modality === 'TEAMS' && (!teamName || !captainEmail || !dto.participants.some(p => p.email.trim().toLowerCase() === captainEmail)))
