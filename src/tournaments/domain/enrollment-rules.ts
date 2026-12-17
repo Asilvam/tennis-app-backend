@@ -15,10 +15,23 @@ interface Registration {
   paymentMethods: readonly string[];
 }
 
+// Date picker values are stored at UTC midnight, but represent calendar days
+// in America/Santiago. Explicit non-midnight timestamps remain exact instants.
+function calendarDate(value: Date | string): string | undefined {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return undefined;
+  const iso = date.toISOString();
+  return iso.endsWith('T00:00:00.000Z') ? iso.slice(0,10) : undefined;
+}
+
 export function registrationOpen(published: boolean, config: Registration, now: Date): boolean {
-  return published && config.enabled &&
-    (!config.opensAt || now.getTime() >= new Date(config.opensAt).getTime()) &&
-    (!config.closesAt || now.getTime() < new Date(config.closesAt).getTime());
+  if (!published || !config.enabled || !Number.isFinite(now.getTime())) return false;
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const openingDay = config.opensAt ? calendarDate(config.opensAt) : undefined;
+  const closingDay = config.closesAt ? calendarDate(config.closesAt) : undefined;
+  const opened = !config.opensAt || (openingDay ? today >= openingDay : now.getTime() >= new Date(config.opensAt).getTime());
+  const closed = config.closesAt && (closingDay ? today > closingDay : !(now.getTime() < new Date(config.closesAt).getTime()));
+  return opened && !closed;
 }
 
 export function enrollmentErrors(modality: TournamentModality, config: Registration,

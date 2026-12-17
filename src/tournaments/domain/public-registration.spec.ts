@@ -8,7 +8,8 @@ test('reports real availability including pending active entries',()=>{
 test('manual closure, finalized roster and time window prevent enrollment',()=>{
   expect(publicRegistration({...row,registrationClosedAt:now},undefined,now).registrationAvailable).toBe(false);
   expect(publicRegistration({...row,participantsFinalizedAt:now},undefined,now).registrationAvailable).toBe(false);
-  expect(publicRegistration(row,undefined,new Date('2027-01-17')).registrationAvailable).toBe(false);
+  expect(publicRegistration(row,undefined,new Date('2027-01-17T23:59:00-03:00')).registrationAvailable).toBe(true);
+  expect(publicRegistration(row,undefined,new Date('2027-01-18T00:00:00-03:00')).registrationAvailable).toBe(false);
   expect(publicRegistration(row,undefined,new Date('2027-01-01')).registrationAvailable).toBe(false);
 });
 test('an unpublished count or missing registration dates cannot invent waitlist capacity',()=>{

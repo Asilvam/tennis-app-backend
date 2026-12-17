@@ -24,3 +24,21 @@ describe('enrollment rules', () => {
     expect(registrationOpen(true, { ...config, closesAt: now }, now)).toBe(false);
   });
 });
+
+describe('registration calendar days in Chile', () => {
+  it('uses local midnight in summer and keeps the closing day included', () => {
+    const dates = {...config, opensAt: new Date('2026-12-16'), closesAt: new Date('2026-12-31')};
+    expect(registrationOpen(true,dates,new Date('2026-12-16T02:59:59Z'))).toBe(false);
+    expect(registrationOpen(true,dates,new Date('2026-12-16T03:00:00Z'))).toBe(true);
+    expect(registrationOpen(true,dates,new Date('2027-01-01T02:59:59Z'))).toBe(true);
+    expect(registrationOpen(true,dates,new Date('2027-01-01T03:00:00Z'))).toBe(false);
+  });
+  it('respects the winter offset and explicit timestamp boundaries', () => {
+    const dates = {...config, opensAt: '2027-07-01', closesAt: '2027-07-04'};
+    expect(registrationOpen(true,dates,new Date('2027-07-01T03:59:59Z'))).toBe(false);
+    expect(registrationOpen(true,dates,new Date('2027-07-01T04:00:00Z'))).toBe(true);
+    expect(registrationOpen(true,dates,new Date('2027-07-05T03:59:59Z'))).toBe(true);
+    expect(registrationOpen(true,dates,new Date('2027-07-05T04:00:00Z'))).toBe(false);
+    expect(registrationOpen(true,{...dates,closesAt:'2027-07-04T12:00:00Z'},new Date('2027-07-04T12:00:00Z'))).toBe(false);
+  });
+});
