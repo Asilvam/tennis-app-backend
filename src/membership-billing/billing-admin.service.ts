@@ -18,6 +18,7 @@ import { MembershipDue } from './entities/membership-due.entity';
 import { MembershipPayment } from './entities/membership-payment.entity';
 import { MembershipBillingConfig } from './entities/membership-billing-config.entity';
 import { BILLING_CLOCK, MembershipBillingService } from './membership-billing.service';
+import { inheritedReservationBlocks } from './titular-reservation-access';
 import {
   addMonths,
   assertAmount,
@@ -189,12 +190,14 @@ export class BillingAdminService {
     const member = await this.members.findById(id).select('+billingPeriods').lean().exec();
     if (!member) throw new NotFoundException('Socio no encontrado.');
     const financial = await this.core.assessHouseholdFinancialAccess(id);
+    const inherited = (await inheritedReservationBlocks(this.members, [member])).has(String(member._id));
     return {
       memberId: id,
       ...reservationPermissions(
         member,
         financial,
         Boolean(!member.billingStartPeriod && config.autoBlockEnabled),
+        inherited,
       ),
     };
   }

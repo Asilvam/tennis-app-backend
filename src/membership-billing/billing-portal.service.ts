@@ -22,6 +22,7 @@ import {
 } from './billing.policy';
 import { BILLING_CONFIG_KEY, BillingMember } from './billing.types';
 import { MembershipMpService } from './billing-mp.service';
+import { inheritedReservationBlocks, isReservationTitular } from './titular-reservation-access';
 
 const bookingMemberFields =
   '_id namePlayer role statePlayer updatePayment partnerType titularId billingStartPeriod +billingPeriods';
@@ -65,10 +66,11 @@ export class BillingPortalService {
 
   async permissions(email: string) {
     const actor = await this.actor(email);
+    const inherited = (await inheritedReservationBlocks(this.members, [actor])).has(String(actor._id));
     const canPay = actor.partnerType === 'Titular';
     if (!this.enabled())
       return {
-        ...reservationPermissions(actor),
+        ...reservationPermissions(actor, undefined, false, inherited),
         autoBlockEnabled: false,
         canPay,
         name: actor.namePlayer,
@@ -87,7 +89,7 @@ export class BillingPortalService {
         ? await this.core.assessFinancialAccess(String(actor._id))
         : null;
     return {
-      ...reservationPermissions(actor, financial || undefined, review),
+      ...reservationPermissions(actor, financial || undefined, review, inherited),
       autoBlockEnabled: config.autoBlockEnabled,
       canPay,
       name: actor.namePlayer,
@@ -96,7 +98,7 @@ export class BillingPortalService {
     };
   }
 
-  private async bookingPermissions(people: BillingMember[], now = this.clock(), session?: ClientSession) {
+  private async bookingPermissions(people: BillingMember[], purpose: 'new' | 'existing', now = this.clock(), session?: ClientSession) {
     if (!people.length) return new Map<string, ReturnType<typeof reservationPermissions>>();
     const config = this.enabled()
       ? await this.configs.findOne({ key: BILLING_CONFIG_KEY }).session(session || null).lean()
@@ -109,10 +111,15 @@ export class BillingPortalService {
     const household = config?.autoBlockEnabled
       ? await this.core.assessBookingHouseholds(people, config, now, session)
       : new Map();
+    const inherited = purpose === 'new' ? await inheritedReservationBlocks(this.members, people) : new Set<string>();
     return new Map(people.map((person) => {
       const id = String(person._id);
+      // The titular's manual switch only affects new reservations, including for their household.
+      const member = purpose === 'existing' && isReservationTitular(person)
+        ? { ...person, updatePayment: true }
+        : person;
       return [id, reservationPermissions(
-        person, household.get(id), config?.autoBlockEnabled && !person.billingStartPeriod,
+        member, household.get(id), config?.autoBlockEnabled && !person.billingStartPeriod, inherited.has(id),
       )];
     }));
   }
@@ -122,13 +129,14 @@ export class BillingPortalService {
     const candidates = await this.members.find({ statePlayer: true, _id: { $ne: actor._id } })
       .select(bookingMemberFields)
       .sort({ namePlayer: 1, _id: 1 }).lean().exec();
-    const permissions = await this.bookingPermissions(candidates);
+    const permissions = await this.bookingPermissions(candidates, 'new');
     return candidates.filter((person) => permissions.get(String(person._id))?.canReserve)
       .map((person) => ({ id: String(person._id), name: person.namePlayer }));
   }
 
   async assessBookingParticipants(
     requested: { id?: string; name?: string }[], now = this.clock(), session?: ClientSession,
+    purpose: 'new' | 'existing' = 'existing',
   ) {
     if (!requested.length) return [];
     const ids = [...new Set(requested.map((person) => person.id)
@@ -150,7 +158,7 @@ export class BillingPortalService {
       : byName.get(name));
     const unique = new Map<string, BillingMember>();
     for (const person of selected) if (person) unique.set(String(person._id), person);
-    const permissions = await this.bookingPermissions([...unique.values()], now, session);
+    const permissions = await this.bookingPermissions([...unique.values()], purpose, now, session);
     return selected.map((person) => person ? {
       id: String(person._id), name: person.namePlayer, ...permissions.get(String(person._id)),
     } : null);
@@ -158,7 +166,7 @@ export class BillingPortalService {
 
   async requireBookingPlayers(requested: { id?: string; name?: string; position: number }[]) {
     requested.filter((person) => person.id).forEach((person) => assertMemberId(person.id));
-    const selected = (await this.assessBookingParticipants(requested)).map((person, index) => {
+    const selected = (await this.assessBookingParticipants(requested, this.clock(), undefined, 'new')).map((person, index) => {
       if (!person)
         throw new BadRequestException(`Selecciona nuevamente al Jugador ${requested[index].position} de la lista.`);
       return person;

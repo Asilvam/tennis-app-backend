@@ -338,12 +338,13 @@ export function reservationPermissions(
     missingPeriods?: string[];
   },
   startReview = false,
+  inheritedManualBlock = false,
 ) {
   const exempt = member.role === 'admin' || financial?.exempt === true;
   const manual = member.updatePayment === false;
   const hasOverdueDues = financial?.householdHasOverdueDues ?? financial?.hasOverdueDues === true;
   const restricted =
-    manual || (!exempt && Boolean(startReview || financial?.financiallyRestricted));
+    manual || inheritedManualBlock || (!exempt && Boolean(startReview || financial?.financiallyRestricted));
   const reason = !member.statePlayer
     ? 'INACTIVE_ACCOUNT'
     : financial?.financiallyRestricted && !exempt
@@ -352,9 +353,11 @@ export function reservationPermissions(
         : 'OVERDUE_DUES'
       : manual
         ? 'LEGACY_ACCESS_REVIEW'
-        : startReview && !exempt
-          ? 'BILLING_START_REVIEW'
-          : null;
+        : inheritedManualBlock
+          ? 'TITULAR_RESERVATION_BLOCKED'
+          : startReview && !exempt
+            ? 'BILLING_START_REVIEW'
+            : null;
   return {
     accountActive: member.statePlayer,
     canReserve: member.statePlayer && !restricted,
