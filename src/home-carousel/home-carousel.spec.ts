@@ -90,7 +90,10 @@ describe('Home carousel', () => {
     expect(() => validateCarouselFiles([png(), png()])).not.toThrow();
     expect(() => validateCarouselFiles(Array.from({ length: 6 }, png))).toThrow();
     expect(() => validateCarouselFiles([asFile(Buffer.from('<svg>invalid</svg>'))])).toThrow();
-    expect(() => validateCarouselFiles([asFile(Buffer.alloc(4 * 1024 * 1024 + 1))])).toThrow();
+    const atLimit = Buffer.alloc(10_000_000);
+    png().buffer.copy(atLimit);
+    expect(() => validateCarouselFiles([asFile(atLimit)])).not.toThrow();
+    expect(() => validateCarouselFiles([asFile(Buffer.concat([atLimit, Buffer.alloc(1)]))])).toThrow('hasta 10 MB');
   });
 
   it('requires an authenticated administrator for every administrative action', () => {

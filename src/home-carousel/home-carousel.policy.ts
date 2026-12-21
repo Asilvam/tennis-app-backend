@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 
 export const carouselPhotoLimit = 30;
 export const carouselUploadLimit = 5;
-export const carouselFileLimit = 4 * 1024 * 1024;
+export const carouselFileLimit = 10_000_000;
 const zone = 'America/Santiago';
 
 export interface CarouselDefaults {
@@ -73,8 +73,10 @@ export function validateCarouselFiles(files: Express.Multer.File[]) {
   if (!files?.length || files.length > carouselUploadLimit)
     throw new BadRequestException('Selecciona entre 1 y 5 fotos.');
   for (const { buffer } of files) {
-    if (!buffer || buffer.length < 12 || buffer.length > carouselFileLimit)
-      throw new BadRequestException('Cada foto debe pesar hasta 4 MB.');
+    if (!buffer || buffer.length < 12)
+      throw new BadRequestException('Usa fotos validas JPG, PNG o WebP.');
+    if (buffer.length > carouselFileLimit)
+      throw new BadRequestException('Cada foto debe pesar hasta 10 MB.');
     const jpeg = buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
     const png = buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
     const webp = buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';

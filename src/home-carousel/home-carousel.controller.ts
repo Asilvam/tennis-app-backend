@@ -26,7 +26,8 @@ export class HomeCarouselController {
 
   @Post('admin/photos')
   @UseGuards(JwtAuthGuard, AdminGuard)
-  @UseInterceptors(FilesInterceptor('photos', carouselUploadLimit, { limits: { fileSize: carouselFileLimit, fields: 1, fieldSize: 8192 } }))
+  // The parser raises its limit event at equality; the service enforces the inclusive limit.
+  @UseInterceptors(FilesInterceptor('photos', carouselUploadLimit, { limits: { fileSize: carouselFileLimit + 1, fields: 1, fieldSize: 8192 } }))
   upload(@UploadedFiles() photos: Express.Multer.File[], @Query('revision', ParseIntPipe) revision: number,
     @Body('details') details: string) {
     return this.carousel.upload(photos, revision, parseCarouselBatch(details));
