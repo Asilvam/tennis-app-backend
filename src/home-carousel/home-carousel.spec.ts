@@ -19,7 +19,7 @@ const beforeBatch = new Date('2026-12-30T15:00:00Z');
 describe('Home carousel', () => {
   it('serves both default images for configurations that predate the settings', async () => {
     const model = { findById: () => ({ lean: () => ({ exec: async () => ({ photos: [], revision: 0 }) }) }) };
-    const service = new HomeCarouselService(model as any, {} as any);
+    const service = new HomeCarouselService(model as any, {} as any, {} as any, {} as any);
     await expect(service.active(beforeBatch)).resolves.toMatchObject({ defaults: { flag: true, logo: true }, photos: [] });
   });
 
@@ -32,7 +32,7 @@ describe('Home carousel', () => {
         .mockReturnValueOnce(query({ photos: [], revision: 1, defaults })),
       findById: () => query({ photos: [], revision: 1, defaults }),
     };
-    const service = new HomeCarouselService(model as any, {} as any);
+    const service = new HomeCarouselService(model as any, {} as any, {} as any, {} as any);
     await expect(service.save({ photos: [], revision: 0, defaults })).resolves.toMatchObject({ revision: 1, defaults });
     expect(model.findOneAndUpdate).toHaveBeenLastCalledWith(
       { _id: 'home', revision: 0 }, { $set: { photos: [], defaults }, $inc: { revision: 1 } },
@@ -109,7 +109,7 @@ describe('Home carousel', () => {
       .mockReturnValueOnce(query(current))
       .mockImplementationOnce((_filter, update) => query({ revision: 2, photos: update.$set.photos })) };
     const cloud = { uploadImageBuffer: jest.fn().mockResolvedValue({ secure_url: 'https://example.invalid/new.jpg', public_id: 'image' }) };
-    const service = new HomeCarouselService(model as any, cloud as any);
+    const service = new HomeCarouselService(model as any, cloud as any, {} as any, {} as any);
     const result = await service.upload([png(), png()], 1, batch, beforeBatch);
     expect(cloud.uploadImageBuffer).toHaveBeenCalledTimes(2);
     expect(model.findOneAndUpdate.mock.calls[1][0]).toEqual({ _id: 'home', revision: 1 });
@@ -123,7 +123,7 @@ describe('Home carousel', () => {
   it('does not upload if the editor revision is already stale', async () => {
     const model = { findOneAndUpdate: () => ({ lean: () => ({ exec: async () => ({ photos: [], revision: 2 }) }) }) };
     const cloud = { uploadImageBuffer: jest.fn() };
-    const service = new HomeCarouselService(model as any, cloud as any);
+    const service = new HomeCarouselService(model as any, cloud as any, {} as any, {} as any);
     await expect(service.upload([png(), png()], 1, batch, beforeBatch)).rejects.toMatchObject({ status: 409 });
     expect(cloud.uploadImageBuffer).not.toHaveBeenCalled();
   });
@@ -136,7 +136,7 @@ describe('Home carousel', () => {
         .mockRejectedValueOnce(new Error('Cloudinary unavailable')),
       deleteImage: jest.fn(),
     };
-    const service = new HomeCarouselService(model as any, cloud as any);
+    const service = new HomeCarouselService(model as any, cloud as any, {} as any, {} as any);
     await expect(service.upload([png(), png()], 0, batch, beforeBatch)).rejects.toMatchObject({ status: 503 });
     expect(model.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(cloud.deleteImage).toHaveBeenCalledWith('partial');
@@ -144,7 +144,7 @@ describe('Home carousel', () => {
 
   it('rejects invalid metadata or expired batches before using Cloudinary', async () => {
     const cloud = { uploadImageBuffer: jest.fn() };
-    const service = new HomeCarouselService({} as any, cloud as any);
+    const service = new HomeCarouselService({} as any, cloud as any, {} as any, {} as any);
     expect(parseCarouselBatch(JSON.stringify(batch))).toMatchObject(batch);
     expect(() => parseCarouselBatch(JSON.stringify({ ...batch, published: false }))).toThrow();
     await expect(service.upload([png()], 0, batch, beforeBatch)).rejects.toMatchObject({ status: 400 });
