@@ -48,4 +48,5 @@ export class NewsPublication {
 
 export const NewsPublicationSchema = SchemaFactory.createForClass(NewsPublication);
 NewsPublicationSchema.index({ estado: 1, prioridad: -1, fechaPublicacion: -1, _id: -1 });
+NewsPublicationSchema.index({ estado: 1, vigenciaMensual: 1, publicarHasta: 1 });
 NewsPublicationSchema.index({ createdAt: -1, _id: -1 });

@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { DateTime } from 'luxon';
 import { Error as MongooseError, Model } from 'mongoose';
 import { NewsPublicationDto } from './dto/news-publication.dto';
 import { NewsCTQ } from './entities/news-ctq.entity';
 import { NewsPublication } from './entities/news-publication.entity';
-import { publicationPriorities, publicationPriorityRank } from './news-publication.types';
+import { publicationPriority, publicationPriorityRank, publicationTypes } from './news-publication.types';
 
 function safePublicationUrl(value: string | null): string | null {
   if (value === null) return null;
@@ -29,7 +30,7 @@ function publicationResponse(row: StoredPublication) {
     resumen: row.resumen,
     url: row.url,
     tipo: row.tipo,
-    prioridad: publicationPriorities[row.prioridad],
+    prioridad: publicationPriority(row.tipo),
     estado: row.estado,
     publicarDesde: row.publicarDesde?.toISOString() ?? null,
     publicarHasta: row.publicarHasta?.toISOString() ?? null,
@@ -49,10 +50,29 @@ export class NewsPublicationService {
     @InjectModel(NewsCTQ.name) private readonly rss: Model<NewsCTQ>,
   ) {}
 
+  @Cron(CronExpression.EVERY_MINUTE)
+  async archiveScheduledPublications() {
+    await this.archiveExpired();
+  }
+
+  async archiveExpired(now = new Date()) {
+    return this.publications.updateMany({
+      estado: 'publicado',
+      vigenciaMensual: null,
+      publicarHasta: { $type: 'date', $lte: now },
+    }, { $set: { estado: 'archivado' }, $inc: { __v: 1 } }).exec();
+  }
+
   async ticker(limit: number, now = new Date()) {
     const chile = DateTime.fromJSDate(now, { zone: 'America/Santiago' });
+    const priorityBranches = publicationTypes
+      .filter((tipo) => publicationPriority(tipo) !== 'normal')
+      .map((tipo) => ({
+        case: { $eq: ['$tipo', tipo] },
+        then: publicationPriorityRank[publicationPriority(tipo)],
+      }));
     const publications = await this.publications
-      .find({
+      .aggregate<StoredPublication>([{ $match: {
         estado: 'publicado',
         fechaPublicacion: { $lte: now },
         $or: [
@@ -68,11 +88,10 @@ export class NewsPublicationService {
             'vigenciaMensual.hastaDia': { $gte: chile.day },
           },
         ],
-      })
-      .sort({ prioridad: -1, fechaPublicacion: -1, _id: -1 })
-      .limit(limit)
-      .select('titulo resumen url tipo prioridad fechaPublicacion publicarDesde publicarHasta vigenciaMensual')
-      .lean()
+      } }, {
+        // Legacy rows can still have a manually assigned rank; order by type before limiting.
+        $set: { prioridad: { $switch: { branches: priorityBranches, default: publicationPriorityRank.normal } } },
+      }, { $sort: { prioridad: -1, fechaPublicacion: -1, _id: -1 } }, { $limit: limit }])
       .exec();
     const remaining = limit - publications.length;
     const rss =
@@ -94,7 +113,7 @@ export class NewsPublicationService {
           resumen: row.resumen,
           url: row.url,
           tipo: row.tipo,
-          prioridad: publicationPriorities[row.prioridad],
+          prioridad: publicationPriority(row.tipo),
           origen: 'manual' as const,
           fuente: 'Club de Tenis Quintero',
           fecha: (row.publicarDesde && row.publicarDesde > row.fechaPublicacion
@@ -149,6 +168,9 @@ export class NewsPublicationService {
     if (Object.keys(input).length === 0) throw new BadRequestException('Indica al menos un campo para editar.');
     const row = await this.publications.findById(id).exec();
     if (!row) throw new NotFoundException('Publicacion no encontrada.');
+    if (row.estado === 'publicado' && !row.vigenciaMensual && row.publicarHasta
+      && row.publicarHasta <= now && input.estado !== 'archivado')
+      throw new ConflictException('La publicacion ya vencio.');
     this.applyInput(row, input, now);
     try {
       return publicationResponse(await row.save());
@@ -169,7 +191,7 @@ export class NewsPublicationService {
       row.url = url;
     }
     if (input.tipo !== undefined) row.tipo = input.tipo;
-    if (input.prioridad !== undefined) row.prioridad = publicationPriorityRank[input.prioridad];
+    row.prioridad = publicationPriorityRank[publicationPriority(row.tipo)];
     if (input.publicarDesde !== undefined)
       row.publicarDesde = input.publicarDesde === null ? null : new Date(input.publicarDesde);
     if (input.publicarHasta !== undefined)

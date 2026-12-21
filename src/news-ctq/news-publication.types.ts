@@ -1,4 +1,4 @@
-export const publicationTypes = ['ctq', 'aviso', 'resultado'] as const;
+export const publicationTypes = ['noticia', 'ctq', 'resultado', 'importante', 'en_vivo', 'aviso'] as const;
 export const publicationPriorities = ['normal', 'alta', 'urgente'] as const;
 export const publicationStates = ['borrador', 'publicado', 'archivado'] as const;
 
@@ -11,3 +11,16 @@ export const publicationPriorityRank: Record<PublicationPriority, number> = {
   alta: 1,
   urgente: 2,
 };
+
+export const publicationPriorityByType: Record<PublicationType, PublicationPriority> = {
+  noticia: 'normal',
+  ctq: 'normal',
+  resultado: 'normal',
+  importante: 'urgente',
+  en_vivo: 'alta',
+  aviso: 'normal',
+};
+
+export function publicationPriority(tipo: PublicationType): PublicationPriority {
+  return publicationPriorityByType[tipo] ?? 'normal';
+}

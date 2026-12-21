@@ -1,4 +1,7 @@
+import 'reflect-metadata';
 import { Error as MongooseError, Model } from 'mongoose';
+import { validate } from 'class-validator';
+import { NewsPublicationDto } from './dto/news-publication.dto';
 import { NewsCTQ } from './entities/news-ctq.entity';
 import { NewsPublication } from './entities/news-publication.entity';
 import { NewsPublicationService } from './news-publication.service';
@@ -45,8 +48,10 @@ function setup(rows: ReturnType<typeof fixture>[] = []) {
   const createModel = jest.fn((defaults) => Object.assign(row, defaults));
   const manual = Object.assign(createModel, {
     find: jest.fn().mockReturnValue(manualQuery),
+    aggregate: jest.fn().mockReturnValue(query(rows)),
     findById: jest.fn().mockReturnValue(query(row)),
     countDocuments: jest.fn().mockReturnValue(query(rows.length)),
+    updateMany: jest.fn().mockReturnValue(query({ modifiedCount: 1 })),
   });
   const rss = { find: jest.fn().mockReturnValue(rssQuery) };
   const service = new NewsPublicationService(
@@ -57,6 +62,48 @@ function setup(rows: ReturnType<typeof fixture>[] = []) {
 }
 
 describe('NewsPublicationService', () => {
+  it('archives only published one-time posts with an elapsed deadline, keeping their dates', async () => {
+    const { service, manual } = setup();
+    await service.archiveExpired(now);
+    expect(manual.updateMany).toHaveBeenCalledWith({
+      estado: 'publicado', vigenciaMensual: null, publicarHasta: { $type: 'date', $lte: now },
+    }, { $set: { estado: 'archivado' }, $inc: { __v: 1 } });
+  });
+
+  it('rejects editing a post after expiry while the automatic archive is pending', async () => {
+    const { service, manual } = setup();
+    const expired = fixture({ estado: 'publicado', publicarHasta: now });
+    manual.findById.mockReturnValueOnce(query(expired));
+    await expect(service.update(id, { titulo: 'Cambio tardío' }, now)).rejects.toMatchObject({ status: 409 });
+    expect(expired.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['noticia', 'normal', 0], ['ctq', 'normal', 0], ['resultado', 'normal', 0],
+    ['importante', 'urgente', 2], ['en_vivo', 'alta', 1], ['aviso', 'normal', 0],
+  ] as const)(
+    'fixes the priority of %s to %s',
+    async (tipo, prioridad, rank) => {
+      const legacyPriority = prioridad === 'normal' ? 'urgente' : 'normal';
+      const dto = Object.assign(new NewsPublicationDto(), { titulo: 'Titular de prueba', tipo, prioridad: legacyPriority });
+      expect(await validate(dto)).toEqual([]);
+      const { service, row } = setup();
+      await expect(service.create(dto, now)).resolves.toMatchObject({ tipo, prioridad });
+      expect(row.prioridad).toBe(rank);
+      expect(row.save).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('recalculates priority when changing a publication type', async () => {
+    const { service, row } = setup();
+    await expect(service.update(id, { tipo: 'importante' }, now)).resolves.toMatchObject({ prioridad: 'urgente' });
+    expect(row.prioridad).toBe(2);
+    await expect(service.update(id, { tipo: 'en_vivo' }, now)).resolves.toMatchObject({ prioridad: 'alta' });
+    expect(row.prioridad).toBe(1);
+    await expect(service.update(id, { tipo: 'aviso', prioridad: 'urgente' }, now)).resolves.toMatchObject({ prioridad: 'normal' });
+    expect(row.prioridad).toBe(0);
+  });
+
   it('creates drafts by default and projects only the editorial fields', async () => {
     const { service, row } = setup();
     const result = await service.create({ titulo: 'Bienvenida' }, now);
@@ -89,7 +136,7 @@ describe('NewsPublicationService', () => {
         now,
       ),
     ).resolves.toMatchObject({
-      prioridad: 'urgente',
+      prioridad: 'normal',
       fechaPublicacion: now.toISOString(),
       publicarDesde: '2026-12-18T11:00:00.000Z',
       publicarHasta: '2026-12-20T01:00:00.000Z',
@@ -163,9 +210,9 @@ describe('NewsPublicationService', () => {
       publicarDesde: now,
       fechaPublicacion: new Date(now.getTime() - 1000),
     });
-    const { service, manual, rssQuery, manualQuery } = setup([manualRow]);
+    const { service, manual, rssQuery } = setup([manualRow]);
     const result = await service.ticker(2, now);
-    expect(manual.find).toHaveBeenCalledWith({
+    expect(manual.aggregate).toHaveBeenCalledWith([{ $match: {
       estado: 'publicado',
       fechaPublicacion: { $lte: now },
       $or: [
@@ -178,12 +225,15 @@ describe('NewsPublicationService', () => {
         },
         { 'vigenciaMensual.desdeDia': { $lte: 17 }, 'vigenciaMensual.hastaDia': { $gte: 17 } },
       ],
-    });
-    expect(manualQuery.sort).toHaveBeenCalledWith({ prioridad: -1, fechaPublicacion: -1, _id: -1 });
-    expect(manualQuery.limit).toHaveBeenCalledWith(2);
+    } }, { $set: { prioridad: { $switch: { branches: [
+      { case: { $eq: ['$tipo', 'importante'] }, then: 2 },
+      { case: { $eq: ['$tipo', 'en_vivo'] }, then: 1 },
+    ], default: 0 } } } }, {
+      $sort: { prioridad: -1, fechaPublicacion: -1, _id: -1 },
+    }, { $limit: 2 }]);
     expect(rssQuery.limit).toHaveBeenCalledWith(1);
     expect(result.publicaciones).toMatchObject([
-      { origen: 'manual', prioridad: 'alta', fecha: now.toISOString() },
+      { origen: 'manual', prioridad: 'normal', fecha: now.toISOString() },
       { origen: 'rss', tipo: 'noticia', fuente: 'Punto de Break' },
     ]);
     expect(result.publicaciones[0]).not.toHaveProperty('estado');
@@ -206,9 +256,9 @@ describe('NewsPublicationService', () => {
   });
 
   it('paginates the administrative list without limiting it to visible items', async () => {
-    const { service, manual, manualQuery } = setup([fixture({ estado: 'archivado' })]);
+    const { service, manual, manualQuery } = setup([fixture({ estado: 'archivado', tipo: 'importante', prioridad: 0 })]);
     await expect(service.list(3, 2)).resolves.toMatchObject({
-      publicaciones: [{ estado: 'archivado' }],
+      publicaciones: [{ estado: 'archivado', prioridad: 'urgente' }],
       page: 3,
       limit: 2,
       total: 1,

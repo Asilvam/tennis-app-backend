@@ -22,6 +22,7 @@ import { NewsCTQModule } from './news-ctq/news-ctq.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { MembershipBillingModule } from './membership-billing/membership-billing.module';
 import { AdminDirectoryModule } from './admin-directory/admin-directory.module';
+import { HomeCarouselModule } from './home-carousel/home-carousel.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { AdminDirectoryModule } from './admin-directory/admin-directory.module';
     ScheduleModule.forRoot(),
     MembershipBillingModule,
     AdminDirectoryModule,
+    HomeCarouselModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useExisting: MembershipAccessGuard }],
