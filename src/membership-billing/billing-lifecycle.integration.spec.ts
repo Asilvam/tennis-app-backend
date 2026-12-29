@@ -223,6 +223,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
         'admin@example.invalid',
         {
           method: 'CASH',
+          payerMemberId: String(id),
           payerName: 'Fixture',
           amount: rows.reduce((total, row) => total + row.amount, 0),
           dueIds: rows.map((row) => String(row._id)),

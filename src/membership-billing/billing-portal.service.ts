@@ -17,6 +17,9 @@ import {
   assertConfiguration,
   assertMemberId,
   assertPaymentPeriod,
+  addMonths,
+  ADMIN_ADVANCE_MONTHS,
+  firstMissingFamilyPeriod,
   monthAt,
   reservationPermissions,
 } from './billing.policy';
@@ -47,7 +50,7 @@ export class BillingPortalService {
   private async actor(email: string) {
     if (typeof email !== 'string' || !email.trim())
       throw new ForbiddenException('Se requiere una sesion valida.');
-    const actor = await this.members.findOne({ email: email?.trim().toLowerCase() }).lean();
+    const actor = await this.members.findOne({ email: email?.trim().toLowerCase() }, '+billingPeriods').lean();
     if (!actor?.statePlayer) throw new ForbiddenException('La cuenta no esta activa.');
     return actor;
   }
@@ -197,20 +200,23 @@ export class BillingPortalService {
       throw new ServiceUnavailableException('Faltan indices financieros verificados.');
     const family =
       actor.partnerType === 'Titular'
-        ? await this.members.find({ titularId: actor._id }).sort({ namePlayer: 1 }).lean()
+        ? await this.members.find({ titularId: actor._id }, '+billingPeriods').sort({ namePlayer: 1 }).lean()
         : [];
     const people = [actor, ...family];
     // Reading the portal never issues dues, including when automatic generation is disabled.
     const dues = await this.dues
       .find({
         beneficiaryId: { $in: people.map((person) => person._id) },
-        period: { $lte: currentPeriod },
+        period: { $lte: addMonths(currentPeriod, ADMIN_ADVANCE_MONTHS) },
       })
       .sort({ period: 1, beneficiaryId: 1 })
       .lean();
+    const last = dues.at(-1)?.period;
+    const gap = last && last > currentPeriod ? firstMissingFamilyPeriod(people, dues, last) : undefined;
     return {
       memberId: String(actor._id),
       currentPeriod,
+      advanceBlocked: !!gap && dues.some(row => row.status === 'OPEN' && row.period > currentPeriod && row.period >= gap),
       access: await this.access(email),
       members: people.map((person) => ({
         id: String(person._id),
@@ -220,7 +226,7 @@ export class BillingPortalService {
         active: person.statePlayer,
         enrolled: Boolean(person.billingStartPeriod),
       })),
-      dues: dues.map((row) => ({
+      dues: dues.filter(row => !gap || row.period <= currentPeriod || row.period < gap).map((row) => ({
         id: String(row._id),
         beneficiaryId: String(row.beneficiaryId),
         period: row.period,

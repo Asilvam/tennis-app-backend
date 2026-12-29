@@ -46,7 +46,7 @@ describe('Billing automation control contract', () => {
 });
 
 describe('Monthly generation scheduling', () => {
-  const setup = () => {
+  const setup = (advance = false) => {
     let now = new Date('2026-12-01T03:00:00Z');
     const config = {
       ...proposedBillingConfiguration(),
@@ -74,7 +74,7 @@ describe('Monthly generation scheduling', () => {
       members as any,
       audit as any,
       undefined,
-      { get: () => 'true' } as any,
+      { get: (key: string) => key === 'MEMBERSHIP_GENERATE_ON_25' ? String(advance) : 'true' } as any,
       () => now,
     );
     const processMember = jest
@@ -82,6 +82,45 @@ describe('Monthly generation scheduling', () => {
       .mockResolvedValue({ outcome: 'GENERATED', created: 1 });
     return { lifecycle, audit, members, processMember, clock: (value: string) => (now = new Date(value)) };
   };
+
+  it.each([
+    ['2026-12-25T02:59:59Z', '2026-12'],
+    ['2026-12-25T03:00:00Z', '2027-01'],
+    ['2027-01-01T03:00:00Z', '2027-01'],
+    ['2027-06-25T03:59:59Z', '2027-06'],
+    ['2027-06-25T04:00:00Z', '2027-07'],
+  ])('uses Santiago time on startup at %s to issue through %s', async (time, period) => {
+    const { lifecycle, audit, clock } = setup(true);
+    clock(time);
+    await lifecycle.onApplicationBootstrap();
+    expect(audit.updateOne).toHaveBeenCalledWith(
+      { eventId: 'membership:generation-complete:' + period },
+      expect.any(Object), expect.objectContaining({ upsert: true }),
+    );
+  });
+
+  it('recovers a missed 25th, retries partial batches and skips the same period on day 1', async () => {
+    const { lifecycle, audit, processMember, clock } = setup(true);
+    clock('2026-12-29T15:00:00Z');
+    processMember.mockResolvedValueOnce({ outcome: 'DISABLED' });
+    await lifecycle.onApplicationBootstrap();
+    expect(audit.updateOne).not.toHaveBeenCalled();
+    clock('2026-12-29T16:00:00Z');
+    await lifecycle.scheduledTick();
+    expect(audit.updateOne).toHaveBeenCalledTimes(1);
+    audit.exists.mockImplementation(async ({ eventId }) =>
+      eventId === 'membership:generation-complete:2027-01' ? { eventId } : null);
+    clock('2027-01-01T03:00:00Z');
+    await lifecycle.scheduledTick();
+    expect(processMember).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains current-month issuance until explicitly enabled', async () => {
+    const { lifecycle, audit, clock } = setup();
+    clock('2026-12-29T15:00:00Z');
+    await lifecycle.onApplicationBootstrap();
+    expect(audit.exists).toHaveBeenCalledWith({ eventId: 'membership:generation-complete:2026-12' });
+  });
 
   it('issues the month at the start of day 1 and skips later checks after completion', async () => {
     const { lifecycle, audit, members, processMember, clock } = setup();

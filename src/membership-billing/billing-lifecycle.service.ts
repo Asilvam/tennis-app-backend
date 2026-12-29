@@ -22,7 +22,7 @@ import { MembershipBillingConfig } from './entities/membership-billing-config.en
 import { BILLING_CLOCK, MembershipBillingService } from './membership-billing.service';
 import { MembershipMpService } from './billing-mp.service';
 import { BILLING_CONFIG_KEY, BILLING_TIMEZONE, BillingDue, BillingMember } from './billing.types';
-import { assertConfiguration, isBillablePeriod, monthAt, periodsBetween } from './billing.policy';
+import { addMonths, assertConfiguration, isBillablePeriod, monthAt, periodsBetween } from './billing.policy';
 import { overdueClosure } from './billing-lifecycle.policy';
 import { uncertainMembershipPaymentFilter } from './billing-payment-state.policy';
 import { UpdateBillingAutomationDto } from './dto/billing-automation.dto';
@@ -47,6 +47,16 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap() {
     await this.tick();
+  }
+
+  private get advanceEnabled() {
+    return this.settings.get('MEMBERSHIP_GENERATE_ON_25') === 'true';
+  }
+
+  private generationPeriod(now: Date) {
+    const current = monthAt(now);
+    const local = DateTime.fromJSDate(now, { zone: BILLING_TIMEZONE });
+    return this.advanceEnabled && local.day >= 25 ? addMonths(current, 1) : current;
   }
 
   private uncertain(now: Date) {
@@ -207,7 +217,7 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
     if (!config)
       throw new ServiceUnavailableException('Mensualidades pendientes de configuracion.');
     const now = this.clock();
-    const through = monthAt(now);
+    const through = this.generationPeriod(now);
     const items = [];
     // Read-only: no due generation, provider requests, locks or audit writes in a preview.
     for await (const member of this.members
@@ -287,7 +297,7 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
       if (!member?.statePlayer || !member.billingStartPeriod) return { outcome: 'SKIPPED' };
       const before = await this.dues.find({ beneficiaryId: member._id }).session(session).lean();
       if (generate && config.automation.enabled)
-        await this.core.ensureMemberDues(member, monthAt(now), config, session);
+        await this.core.ensureMemberDues(member, this.generationPeriod(now), config, session);
       const rows = await this.dues.find({ beneficiaryId: member._id }).session(session).lean();
       const created = rows.filter(
         (row) => !before.some((old) => String(old._id) === String(row._id)),
@@ -387,8 +397,8 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
   async scheduledTick() {
     const now = this.clock();
     const local = DateTime.fromJSDate(now, { zone: BILLING_TIMEZONE });
-    // Only the legacy termination process needs an hourly check.
-    return this.tick(local.hour === local.startOf('day').hour, now);
+    // Retry incomplete batches hourly; completed periods only need an audit lookup.
+    return this.tick(this.advanceEnabled || local.hour === local.startOf('day').hour, now);
   }
 
   async tick(allowGeneration = true, now = this.clock()) {
@@ -397,7 +407,7 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
     try {
       const config = await this.configuration();
       const terminate = config?.automation?.terminationEnabled === true;
-      const period = monthAt(now);
+      const period = this.generationPeriod(now);
       const eventId = `membership:generation-complete:${period}`;
       const generate =
         allowGeneration &&

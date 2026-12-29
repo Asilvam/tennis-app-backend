@@ -26,6 +26,7 @@ import {
   assertCanManage,
   assertCanPayDues,
   assertCompleteFamilyPayment,
+  firstMissingFamilyPeriod,
   assertConfiguration,
   assertMemberId,
   assertPaymentPeriod,
@@ -268,7 +269,8 @@ export class MembershipBillingService {
         .map((row) => row.period)
         .sort()
         .at(-1);
-      assertPaymentPeriod(through, now, actor.role);
+      // These dues already exist. assertPaymentSelection enforces the advance window;
+      // the role-based issuance limit only applies when generating dues.
       if (id !== actorId)
         await this.members
           .updateOne({ _id: beneficiary._id }, { $inc: { __v: 1 } }, { session })
@@ -321,16 +323,11 @@ export class MembershipBillingService {
       .lean()
       .exec();
     const through = selected.map((row) => row.period).sort().at(-1);
-    for (const person of [titular, ...cargas.filter((row) => row.statePlayer)]) {
-      if (!person.billingStartPeriod)
-        throw new ConflictException('El grupo familiar tiene un inicio de mensualidades pendiente de aprobación.');
-      if (person.billingStartPeriod > through) continue;
-      if (periodsBetween(person.billingStartPeriod, through).some(
-        (period) => isBillablePeriod(person, period) &&
-          !all.some((row) => String(row.beneficiaryId) === String(person._id) && row.period === period),
-      ))
-        throw new ConflictException('Faltan cuotas del titular o sus cargas hasta el mes elegido. Genera las cuotas antes de cobrar.');
-    }
+    const activeFamily = [titular, ...cargas.filter(row => row.statePlayer)];
+    if (activeFamily.some(person => !person.billingStartPeriod))
+      throw new ConflictException('El grupo familiar tiene un inicio de mensualidades pendiente de aprobación.');
+    if (firstMissingFamilyPeriod(activeFamily, all, through))
+      throw new ConflictException('Faltan cuotas del titular o sus cargas hasta el mes elegido. Genera las cuotas antes de cobrar.');
     const amount = assertPaymentSelection(selected as BillingDue[], all as BillingDue[], now);
     assertCompleteFamilyPayment(selected as BillingDue[], all as BillingDue[],
       through > monthAt(now) ? through : monthAt(now));

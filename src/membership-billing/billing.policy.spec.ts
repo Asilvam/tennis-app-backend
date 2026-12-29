@@ -15,6 +15,7 @@ import {
   assertPeriod,
   dueAt,
   financialAccess,
+  firstMissingFamilyPeriod,
   isBillablePeriod,
   monthAt,
   periodsBetween,
@@ -48,6 +49,34 @@ const due = (period = '2026-10', changes: Partial<BillingDue> = {}): BillingDue 
 const october = new Date('2026-10-17T15:00:00Z');
 
 describe('Membership billing rules (no network or database)', () => {
+  it('requires every active family member through the chosen month, excluding settled dues', () => {
+    const people = [
+      member({ billingStartPeriod: '2026-12' }),
+      member({ _id: cargaId, partnerType: 'Carga', titularId, billingStartPeriod: '2027-01' }),
+      member({ _id: 'inactive', statePlayer: false }),
+    ];
+    const paid = due('2026-12', { status: 'PAID' });
+    const january = due('2027-01');
+    const child = due('2027-01', { beneficiaryId: cargaId });
+    const all = [paid, january, child];
+    expect(firstMissingFamilyPeriod(people, [paid, january], '2027-01')).toBe('2027-01');
+    expect(firstMissingFamilyPeriod(people, all, '2027-01')).toBeUndefined();
+    expect(() => assertCompleteFamilyPayment([january], all, '2027-01')).toThrow();
+    expect(() => assertCompleteFamilyPayment([january, child], all, '2027-01')).not.toThrow();
+    expect(assertPaymentSelection([january, child], all, new Date('2026-12-29T12:00:00Z'))).toBe(36000);
+  });
+
+  it('allows January in December without blocking before midnight on January 6 in Santiago', () => {
+    const config = { ...proposedBillingConfiguration(), autoBlockEnabled: true, activation: { migrationReviewed: true } };
+    const person = member({ billingStartPeriod: '2026-12' });
+    const rows = [due('2026-12', { status: 'PAID' }), due('2027-01')];
+    const restricted = (time: string) => financialAccess(person, rows, config, new Date(time)).financiallyRestricted;
+    expect(restricted('2026-12-29T12:00:00Z')).toBe(false);
+    expect(restricted('2027-01-06T02:59:59.999Z')).toBe(false);
+    expect(restricted('2027-01-06T03:00:00Z')).toBe(true);
+    rows[1].status = 'PAID';
+    expect(restricted('2027-01-06T03:00:00Z')).toBe(false);
+  });
   it('allows only a titular or administrator to pay membership dues', () => {
     expect(() => assertCanPayDues(member())).not.toThrow();
     expect(() => assertCanPayDues(member({ role: 'admin', partnerType: 'Carga' }))).not.toThrow();

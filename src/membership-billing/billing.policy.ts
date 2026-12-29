@@ -266,6 +266,23 @@ export function assertPaymentSelection(
   return amount;
 }
 
+export function firstMissingFamilyPeriod(
+  people: BillingMember[],
+  dues: Pick<BillingDue, 'beneficiaryId' | 'period'>[],
+  through: string,
+): string | undefined {
+  const issued = new Set(dues.map(row => String(row.beneficiaryId) + ':' + row.period));
+  let first: string | undefined;
+  for (const member of people) {
+    if (!member.statePlayer || !member.billingStartPeriod) continue;
+    const gap = periodsBetween(member.billingStartPeriod, through).find(period =>
+      !issued.has(String(member._id) + ':' + period) && isBillablePeriod(member, period),
+    );
+    if (gap && (!first || gap < first)) first = gap;
+  }
+  return first;
+}
+
 export function assertCompleteFamilyPayment(
   selected: BillingDue[],
   householdDues: BillingDue[],
