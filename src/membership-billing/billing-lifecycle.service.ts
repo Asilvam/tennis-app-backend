@@ -30,6 +30,7 @@ import { UpdateBillingAutomationDto } from './dto/billing-automation.dto';
 @Injectable()
 export class BillingLifecycleService implements OnApplicationBootstrap {
   private running = false;
+  private completed?: { period: string; terminationEnabled: boolean };
   private readonly logger = new Logger(BillingLifecycleService.name);
 
   constructor(
@@ -49,14 +50,10 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
     await this.tick();
   }
 
-  private get advanceEnabled() {
-    return this.settings.get('MEMBERSHIP_GENERATE_ON_25') === 'true';
-  }
-
   private generationPeriod(now: Date) {
     const current = monthAt(now);
     const local = DateTime.fromJSDate(now, { zone: BILLING_TIMEZONE });
-    return this.advanceEnabled && local.day >= 25 ? addMonths(current, 1) : current;
+    return local.day >= 25 ? addMonths(current, 1) : current;
   }
 
   private uncertain(now: Date) {
@@ -395,24 +392,25 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
 
   @Cron('0 0 * * * *', { timeZone: BILLING_TIMEZONE })
   async scheduledTick() {
-    const now = this.clock();
-    const local = DateTime.fromJSDate(now, { zone: BILLING_TIMEZONE });
-    // Retry incomplete batches hourly; completed periods only need an audit lookup.
-    return this.tick(this.advanceEnabled || local.hour === local.startOf('day').hour, now);
+    // Retry incomplete batches hourly, independently of the termination review.
+    return this.tick();
   }
 
-  async tick(allowGeneration = true, now = this.clock()) {
+  async tick() {
     if (this.running || this.settings.get('MEMBERSHIP_BILLING_ADMIN_ENABLED') !== 'true') return;
     this.running = true;
     try {
+      const now = this.clock();
+      const period = this.generationPeriod(now);
+      if (this.completed?.period === period && !this.completed.terminationEnabled) return;
       const config = await this.configuration();
       const terminate = config?.automation?.terminationEnabled === true;
-      const period = this.generationPeriod(now);
       const eventId = `membership:generation-complete:${period}`;
-      const generate =
-        allowGeneration &&
-        config?.automation?.enabled === true &&
-        !(await this.audit.exists({ eventId }));
+      const enabled = config?.automation?.enabled === true;
+      if (this.completed?.period === period || (enabled && await this.audit.exists({ eventId }))) {
+        this.completed = { period, terminationEnabled: terminate };
+      }
+      const generate = enabled && this.completed?.period !== period;
       if (!generate && !terminate) return;
       await this.indexesReady();
       let incomplete = false;
@@ -446,7 +444,9 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
           this.logger.error(`Monthly processing failed member=${member._id}: ${error.message}`);
         }
       }
-      if (generate && !incomplete && (await this.configuration())?.automation?.enabled) {
+      if (generate && !incomplete) {
+        const automation = (await this.configuration())?.automation;
+        if (!automation?.enabled) return;
         await this.audit.updateOne(
           { eventId },
           {
@@ -463,6 +463,7 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
           },
           { upsert: true, timestamps: { updatedAt: false } },
         );
+        this.completed = { period, terminationEnabled: automation.terminationEnabled === true };
       }
     } catch (error) {
       this.logger.error(`Monthly processing unavailable: ${error.message}`);

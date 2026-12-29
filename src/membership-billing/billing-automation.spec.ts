@@ -46,7 +46,7 @@ describe('Billing automation control contract', () => {
 });
 
 describe('Monthly generation scheduling', () => {
-  const setup = (advance = false) => {
+  const setup = () => {
     let now = new Date('2026-12-01T03:00:00Z');
     const config = {
       ...proposedBillingConfiguration(),
@@ -65,7 +65,7 @@ describe('Monthly generation scheduling', () => {
     const dues = {
       collection: { indexes: async () => [{ unique: true, key: { beneficiaryId: 1, period: 1 } }] },
     };
-    const configs = { findOne: () => ({ session: () => ({ lean: async () => config }) }) };
+    const configs = { findOne: jest.fn(() => ({ session: () => ({ lean: async () => config }) })) };
     const lifecycle = new BillingLifecycleService(
       undefined,
       dues as any,
@@ -74,13 +74,13 @@ describe('Monthly generation scheduling', () => {
       members as any,
       audit as any,
       undefined,
-      { get: (key: string) => key === 'MEMBERSHIP_GENERATE_ON_25' ? String(advance) : 'true' } as any,
+      { get: (key: string) => key === 'MEMBERSHIP_BILLING_ADMIN_ENABLED' ? 'true' : undefined } as any,
       () => now,
     );
     const processMember = jest
       .spyOn(lifecycle, 'processMember')
       .mockResolvedValue({ outcome: 'GENERATED', created: 1 });
-    return { lifecycle, audit, members, processMember, clock: (value: string) => (now = new Date(value)) };
+    return { lifecycle, audit, members, configs, config, processMember, clock: (value: string) => (now = new Date(value)) };
   };
 
   it.each([
@@ -90,7 +90,7 @@ describe('Monthly generation scheduling', () => {
     ['2027-06-25T03:59:59Z', '2027-06'],
     ['2027-06-25T04:00:00Z', '2027-07'],
   ])('uses Santiago time on startup at %s to issue through %s', async (time, period) => {
-    const { lifecycle, audit, clock } = setup(true);
+    const { lifecycle, audit, clock } = setup();
     clock(time);
     await lifecycle.onApplicationBootstrap();
     expect(audit.updateOne).toHaveBeenCalledWith(
@@ -100,7 +100,7 @@ describe('Monthly generation scheduling', () => {
   });
 
   it('recovers a missed 25th, retries partial batches and skips the same period on day 1', async () => {
-    const { lifecycle, audit, processMember, clock } = setup(true);
+    const { lifecycle, audit, processMember, clock } = setup();
     clock('2026-12-29T15:00:00Z');
     processMember.mockResolvedValueOnce({ outcome: 'DISABLED' });
     await lifecycle.onApplicationBootstrap();
@@ -115,14 +115,68 @@ describe('Monthly generation scheduling', () => {
     expect(processMember).toHaveBeenCalledTimes(2);
   });
 
-  it('retains current-month issuance until explicitly enabled', async () => {
-    const { lifecycle, audit, clock } = setup();
+  it('respects the admin switch during startup and retries, then catches up when enabled', async () => {
+    const { lifecycle, config, audit, processMember, clock } = setup();
+    config.automation.enabled = false;
     clock('2026-12-29T15:00:00Z');
     await lifecycle.onApplicationBootstrap();
-    expect(audit.exists).toHaveBeenCalledWith({ eventId: 'membership:generation-complete:2026-12' });
+    await lifecycle.scheduledTick();
+    expect(processMember).not.toHaveBeenCalled();
+    expect(audit.updateOne).not.toHaveBeenCalled();
+    config.automation.enabled = true;
+    await lifecycle.scheduledTick();
+    expect(audit.exists).toHaveBeenCalledWith({ eventId: 'membership:generation-complete:2027-01' });
+    expect(processMember).toHaveBeenCalledTimes(1);
   });
 
-  it('issues the month at the start of day 1 and skips later checks after completion', async () => {
+  it('skips all generation reads after success until the next Santiago cutoff', async () => {
+    const { lifecycle, audit, configs, clock, processMember } = setup();
+    await lifecycle.scheduledTick();
+    configs.findOne.mockClear();
+    audit.exists.mockClear();
+    clock('2026-12-25T02:59:59Z');
+    await lifecycle.scheduledTick();
+    expect(configs.findOne).not.toHaveBeenCalled();
+    expect(audit.exists).not.toHaveBeenCalled();
+    clock('2026-12-25T03:00:00Z');
+    await lifecycle.scheduledTick();
+    expect(audit.exists).toHaveBeenCalledWith({ eventId: 'membership:generation-complete:2027-01' });
+    expect(processMember).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads an existing completion once on a fresh instance', async () => {
+    const { lifecycle, audit, configs, members } = setup();
+    audit.exists.mockResolvedValue({ _id: 'completed' });
+    await lifecycle.onApplicationBootstrap();
+    await lifecycle.scheduledTick();
+    expect(configs.findOne).toHaveBeenCalledTimes(1);
+    expect(audit.exists).toHaveBeenCalledTimes(1);
+    expect(members.find).not.toHaveBeenCalled();
+  });
+
+  it('continues enabled termination checks without repeating generation reads', async () => {
+    const { lifecycle, audit, members, config } = setup();
+    Object.assign(config.automation, { terminationEnabled: true });
+    members.find.mockReturnValue({ select: () => ({ lean: () => ({ cursor: () => [] }) }) });
+    audit.exists.mockResolvedValue({ _id: 'completed' });
+    await lifecycle.onApplicationBootstrap();
+    await lifecycle.scheduledTick();
+    expect(members.find).toHaveBeenCalledTimes(2);
+    expect(audit.exists).toHaveBeenCalledTimes(1);
+    expect(audit.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('does not cache a failed completion write', async () => {
+    const { lifecycle, audit } = setup();
+    audit.updateOne.mockRejectedValueOnce(new Error('write failed'));
+    await lifecycle.scheduledTick();
+    await lifecycle.scheduledTick();
+    await lifecycle.scheduledTick();
+    expect(audit.updateOne).toHaveBeenCalledTimes(2);
+    expect(audit.exists).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers the current month on day 1 and skips completed batches', async () => {
     const { lifecycle, audit, members, processMember, clock } = setup();
     await lifecycle.scheduledTick();
     expect(processMember).toHaveBeenCalledWith('fixture', new Date('2026-12-01T03:00:00Z'), true);
@@ -131,9 +185,6 @@ describe('Monthly generation scheduling', () => {
       expect.any(Object),
       expect.objectContaining({ upsert: true }),
     );
-    clock('2026-12-01T04:00:00Z');
-    await lifecycle.scheduledTick();
-    expect(audit.exists).toHaveBeenCalledTimes(1);
     audit.exists.mockResolvedValue({ _id: 'completed' });
     clock('2026-12-02T03:00:00Z');
     await lifecycle.scheduledTick();
@@ -147,7 +198,6 @@ describe('Monthly generation scheduling', () => {
     await lifecycle.scheduledTick();
     expect(audit.updateOne).not.toHaveBeenCalled();
     clock('2026-12-01T12:00:00Z');
-    await lifecycle.scheduledTick();
     expect(processMember).toHaveBeenCalledTimes(1);
     await lifecycle.onApplicationBootstrap();
     expect(processMember).toHaveBeenCalledTimes(2);
