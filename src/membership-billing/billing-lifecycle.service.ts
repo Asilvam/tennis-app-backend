@@ -46,8 +46,9 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
     @Inject(BILLING_CLOCK) private readonly clock: () => Date,
   ) {}
 
-  async onApplicationBootstrap() {
-    await this.tick();
+  onApplicationBootstrap(): void {
+    // Nest waits for bootstrap hooks before listening. Recovery must not delay HTTP.
+    void this.tick();
   }
 
   private generationPeriod(now: Date) {
@@ -397,9 +398,10 @@ export class BillingLifecycleService implements OnApplicationBootstrap {
   }
 
   async tick() {
-    if (this.running || this.settings.get('MEMBERSHIP_BILLING_ADMIN_ENABLED') !== 'true') return;
+    if (this.running) return;
     this.running = true;
     try {
+      if (this.settings.get('MEMBERSHIP_BILLING_ADMIN_ENABLED') !== 'true') return;
       const now = this.clock();
       const period = this.generationPeriod(now);
       if (this.completed?.period === period && !this.completed.terminationEnabled) return;

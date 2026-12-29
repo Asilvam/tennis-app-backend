@@ -468,7 +468,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
             })
           ).status,
         ).toBe(201);
-        await lifecycle.onApplicationBootstrap();
+        await lifecycle.tick();
         await lifecycle.tick();
         expect(await dues.countDocuments({ beneficiaryId: own })).toBe(3);
         for (const row of existing) expect(await dues.findById(row._id).lean()).toEqual(row);
@@ -533,7 +533,7 @@ const uri = process.env.BILLING_TEST_MONGO_URI;
           settings as any,
           () => now,
         );
-        await Promise.all([lifecycle.onApplicationBootstrap(), other.onApplicationBootstrap()]);
+        await Promise.all([lifecycle.tick(), other.tick()]);
         await other.tick();
         const rows = await dues.find({ beneficiaryId: own }).sort({ period: 1 }).lean();
         expect(rows.map((row) => row.period)).toEqual(['2026-10', '2026-11', '2026-12']);

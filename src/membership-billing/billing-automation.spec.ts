@@ -92,7 +92,7 @@ describe('Monthly generation scheduling', () => {
   ])('uses Santiago time on startup at %s to issue through %s', async (time, period) => {
     const { lifecycle, audit, clock } = setup();
     clock(time);
-    await lifecycle.onApplicationBootstrap();
+    await lifecycle.tick();
     expect(audit.updateOne).toHaveBeenCalledWith(
       { eventId: 'membership:generation-complete:' + period },
       expect.any(Object), expect.objectContaining({ upsert: true }),
@@ -103,7 +103,7 @@ describe('Monthly generation scheduling', () => {
     const { lifecycle, audit, processMember, clock } = setup();
     clock('2026-12-29T15:00:00Z');
     processMember.mockResolvedValueOnce({ outcome: 'DISABLED' });
-    await lifecycle.onApplicationBootstrap();
+    await lifecycle.tick();
     expect(audit.updateOne).not.toHaveBeenCalled();
     clock('2026-12-29T16:00:00Z');
     await lifecycle.scheduledTick();
@@ -119,7 +119,7 @@ describe('Monthly generation scheduling', () => {
     const { lifecycle, config, audit, processMember, clock } = setup();
     config.automation.enabled = false;
     clock('2026-12-29T15:00:00Z');
-    await lifecycle.onApplicationBootstrap();
+    await lifecycle.tick();
     await lifecycle.scheduledTick();
     expect(processMember).not.toHaveBeenCalled();
     expect(audit.updateOne).not.toHaveBeenCalled();
@@ -144,10 +144,30 @@ describe('Monthly generation scheduling', () => {
     expect(processMember).toHaveBeenCalledTimes(2);
   });
 
+  it('returns immediately from bootstrap and prevents overlapping recovery while MongoDB is slow', async () => {
+    const { lifecycle, audit, processMember, clock } = setup();
+    clock('2026-12-29T15:00:00Z');
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    audit.exists.mockImplementationOnce(async () => { await delayed; return null; });
+    const tick = jest.spyOn(lifecycle, 'tick');
+    expect(lifecycle.onApplicationBootstrap()).toBeUndefined();
+    expect(tick).toHaveBeenCalledTimes(1);
+    const recovery = tick.mock.results[0].value;
+    await lifecycle.scheduledTick();
+    expect(processMember).not.toHaveBeenCalled();
+    release();
+    await recovery;
+    await lifecycle.scheduledTick();
+    expect(audit.exists).toHaveBeenCalledTimes(1);
+    expect(processMember).toHaveBeenCalledTimes(1);
+    expect(audit.updateOne).toHaveBeenCalledTimes(1);
+  });
+
   it('loads an existing completion once on a fresh instance', async () => {
     const { lifecycle, audit, configs, members } = setup();
     audit.exists.mockResolvedValue({ _id: 'completed' });
-    await lifecycle.onApplicationBootstrap();
+    await lifecycle.tick();
     await lifecycle.scheduledTick();
     expect(configs.findOne).toHaveBeenCalledTimes(1);
     expect(audit.exists).toHaveBeenCalledTimes(1);
@@ -159,7 +179,7 @@ describe('Monthly generation scheduling', () => {
     Object.assign(config.automation, { terminationEnabled: true });
     members.find.mockReturnValue({ select: () => ({ lean: () => ({ cursor: () => [] }) }) });
     audit.exists.mockResolvedValue({ _id: 'completed' });
-    await lifecycle.onApplicationBootstrap();
+    await lifecycle.tick();
     await lifecycle.scheduledTick();
     expect(members.find).toHaveBeenCalledTimes(2);
     expect(audit.exists).toHaveBeenCalledTimes(1);
@@ -188,7 +208,7 @@ describe('Monthly generation scheduling', () => {
     audit.exists.mockResolvedValue({ _id: 'completed' });
     clock('2026-12-02T03:00:00Z');
     await lifecycle.scheduledTick();
-    await lifecycle.onApplicationBootstrap();
+    await lifecycle.tick();
     expect(members.find).toHaveBeenCalledTimes(1);
   });
 
@@ -199,7 +219,7 @@ describe('Monthly generation scheduling', () => {
     expect(audit.updateOne).not.toHaveBeenCalled();
     clock('2026-12-01T12:00:00Z');
     expect(processMember).toHaveBeenCalledTimes(1);
-    await lifecycle.onApplicationBootstrap();
+    await lifecycle.tick();
     expect(processMember).toHaveBeenCalledTimes(2);
     expect(audit.updateOne).toHaveBeenCalledTimes(1);
   });
