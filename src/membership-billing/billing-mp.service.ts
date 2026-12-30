@@ -305,7 +305,7 @@ export class MembershipMpService {
       payer &&
       payment.checkout?.creationStatus === 'READY' &&
       payment.checkout.expiresAt > this.clock() &&
-      ['PENDING', 'REJECTED'].includes(payment.status);
+      !payment.provider?.paymentId && payment.status === 'PENDING';
     return {
       reference,
       status: payment.status,
@@ -324,6 +324,44 @@ export class MembershipMpService {
       reviewReasons: payment.reviewReasons,
       expiresAt: payment.checkout?.expiresAt,
     };
+  }
+
+  async expireCheckout(email: string, reference: string) {
+    this.reference(reference);
+    const actor = await this.actor(email);
+    if (actor.partnerType !== 'Titular') throw new ForbiddenException('Solo el titular puede cambiar el pago.');
+    const filter = {
+      publicReference: reference, method: 'MERCADO_PAGO', 'payer.memberId': actor._id,
+      status: 'PENDING', 'checkout.creationStatus': 'READY',
+      'provider.paymentId': { $exists: false }, 'provider.status': { $exists: false },
+    };
+    const payment = await this.payments.findOne(filter).lean();
+    const preferenceId = payment?.provider?.preferenceId;
+    const blocked = 'No se pudo cerrar el enlace anterior. Verifica el estado del pago antes de continuar.';
+    if (!preferenceId || !payment.checkout?.expectedCollectorId) throw new ConflictException(blocked);
+    const settings = this.settings();
+    const { data } = await axios.post(
+      `${settings.base}/membership/expire`, { reference, preferenceId },
+      { headers: { 'x-api-key': settings.key }, timeout: 30000 },
+    ).catch(() => { throw new ServiceUnavailableException(blocked); });
+    const expiresAt = new Date(data?.expiresAt);
+    if (data?.expired !== true || data.reference !== reference || data.preferenceId !== preferenceId ||
+        data.collectorId !== payment.checkout.expectedCollectorId || typeof data.expiresAt !== 'string' ||
+        !Number.isFinite(expiresAt.getTime()) || expiresAt > this.clock())
+      throw new ConflictException(blocked);
+    await this.payments.db.transaction(async (session) => {
+      // Recheck after provider I/O: a webhook may have settled the attempt meanwhile.
+      const closed = await this.payments.findOneAndUpdate(
+        { ...filter, _id: payment._id, 'provider.preferenceId': preferenceId },
+        { $set: { status: 'CANCELLED', 'checkout.expiresAt': expiresAt, 'checkout.creationStatus': 'FAILED' },
+          $unset: { 'checkout.url': '' } },
+        { session, new: true },
+      ).lean();
+      if (!closed) throw new ConflictException(blocked);
+      await this.auditEvent(closed, `${reference}:expired-by-payer`, 'STATE_CHANGE', 'USER',
+        actor.namePlayer, { reason: 'CHANGE_MONTHLY_SELECTION', reference, preferenceId }, session);
+    });
+    return { reference, status: 'CANCELLED' };
   }
 
   async reconcile(email: string, reference: string) {
