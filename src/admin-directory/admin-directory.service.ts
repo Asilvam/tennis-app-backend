@@ -9,6 +9,7 @@ import { MembershipBillingConfig } from '../membership-billing/entities/membersh
 import { BILLING_CONFIG_KEY } from '../membership-billing/billing.types';
 import { assertConfiguration, financialAccess, reservationPermissions } from '../membership-billing/billing.policy';
 import { BillingDue } from '../membership-billing/billing.types';
+import { inheritedReservationBlocks } from '../membership-billing/titular-reservation-access';
 import { MembersDirectoryQueryDto, ReservesDirectoryQueryDto } from './admin-directory.dto';
 import { directoryPage, directorySearch, reserveDirectoryFilter } from './admin-directory.policy';
 
@@ -43,6 +44,7 @@ export class AdminDirectoryService {
   }
 
   private async permissions(rows: Awaited<ReturnType<AdminDirectoryService['memberRows']>>) {
+    const inherited = await inheritedReservationBlocks(this.members, rows);
     const now = new Date();
     const enabled = this.config.get<string>('MEMBERSHIP_PORTAL_ENABLED') === 'true';
     const config = enabled ? await this.configs.findOne({ key: BILLING_CONFIG_KEY }).lean().exec() : null;
@@ -70,6 +72,7 @@ export class AdminDirectoryService {
           ? financialAccess(row, (grouped.get(String(row._id)) || []) as BillingDue[], config, now)
           : undefined,
         Boolean(config?.autoBlockEnabled && !row.billingStartPeriod && row.role !== 'admin'),
+        inherited.has(String(row._id)),
       ),
     }));
   }

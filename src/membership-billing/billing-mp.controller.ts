@@ -39,6 +39,12 @@ export class MembershipMpController {
     return this.mp.state(request.user.email, reference);
   }
 
+  @Post('payments/:reference/expire')
+  @UseGuards(JwtAuthGuard)
+  expire(@Req() request: { user: { email: string } }, @Param('reference') reference: string) {
+    return this.mp.expireCheckout(request.user.email, reference);
+  }
+
   @Post('payments/:reference/reconcile')
   @UseGuards(JwtAuthGuard)
   reconcile(@Req() request: { user: { email: string } }, @Param('reference') reference: string) {

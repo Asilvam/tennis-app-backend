@@ -142,11 +142,20 @@ describe('Portal permissions independent of payment-provider availability', () =
       () => new Date('2026-12-01T03:00:00Z'),
       provider,
     );
+    stored.push({ ...stored[0], period: '2027-01', _id: '100000000000000000000005' });
     const response = await portal.home(actor.email);
     expect(response.access.mpEnabled).toBe(true);
     expect(provider.available).toHaveBeenCalledTimes(1);
     expect(response.currentPeriod).toBe('2026-12');
     expect(response.dues.map((row) => row.period)).toEqual(['2026-10']);
+    expect(response.advanceBlocked).toBe(true);
+    stored.splice(1, 0,
+      { ...stored[0], period: '2026-11', _id: '100000000000000000000003' },
+      { ...stored[0], period: '2026-12', _id: '100000000000000000000004' },
+    );
+    const complete = await portal.home(actor.email);
+    expect(complete.advanceBlocked).toBe(false);
+    expect(complete.dues.map(row => row.period)).toEqual(['2026-10', '2026-11', '2026-12', '2027-01']);
     expect(core.prepareDues).not.toHaveBeenCalled();
   });
 });

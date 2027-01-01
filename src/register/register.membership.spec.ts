@@ -38,11 +38,21 @@ function fixture(type = TipoSocio.TITULAR) {
       try { return await work(session); } catch (error) { rows = before; throw error; }
     }) },
   };
-  const service = new RegisterService(model, {} as any, {} as any);
-  return { service, model, session, rows: () => rows };
+  const reservationBlocks = { paymentBlocked: jest.fn() };
+  const service = new RegisterService(model, {} as any, {} as any, undefined, undefined, reservationBlocks as any);
+  return { service, model, session, reservationBlocks, rows: () => rows };
 }
 
 describe('Administrative member associations', () => {
+  it.each([{}, { statePlayer: true }])('does not dispatch cancellations when changing the titular payment flag (%j)', async (fields) => {
+    const { service, reservationBlocks, rows } = fixture();
+    const carga = { ...rows()[0], _id: new Types.ObjectId(), email: 'carga@test.cl', partnerType: TipoSocio.CARGA, titularId: rows()[0]._id, updatePayment: true };
+    rows().push(carga);
+    await service.updateAdminByEmail('member@test.cl', { ...fields, updatePayment: false });
+    await service.updateAdminByEmail('member@test.cl', { ...fields, updatePayment: true });
+    expect(reservationBlocks.paymentBlocked).not.toHaveBeenCalled();
+    expect(carga.updatePayment).toBe(true);
+  });
   it('requires reenrollment instead of a generic active flag after billing termination', async () => {
     const { service, rows, model } = fixture();
     rows()[0].billingClosure = { reason: 'THREE_CONSECUTIVE_OVERDUE' };

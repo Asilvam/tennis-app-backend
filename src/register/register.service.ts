@@ -12,6 +12,7 @@ import { TipoSocio } from './enums/tipo-socio.enum';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { BillingDueAdjustmentService } from '../membership-billing/billing-due-adjustment.service';
 import { BillingPortalService } from '../membership-billing/billing-portal.service';
+import { isReservationTitular } from '../membership-billing/titular-reservation-access';
 import { ReservationBlockDispatcher } from './reservation-block-dispatcher';
 
 interface PlayerData {
@@ -76,7 +77,7 @@ export class RegisterService {
       }
       // Cambiamos el valor a false para bloquear
       await this.registerModel.updateOne({ email }, { updatePayment: false });
-      await this.reservationBlocks?.paymentBlocked(email);
+      if (!isReservationTitular(user)) await this.reservationBlocks?.paymentBlocked(email);
       this.logger.log(`Jugador con email ${email} bloqueado (updatePayment: false).`);
       return {
         success: true,
@@ -286,7 +287,8 @@ export class RegisterService {
     const changesState = Object.prototype.hasOwnProperty.call(dto, 'statePlayer');
     if (!changesMembership && !changesState) {
       const updated = await this.updateByEmail(normalizedEmail, dto as UpdateRegisterDto);
-      if (dto.updatePayment === false) await this.reservationBlocks?.paymentBlocked(normalizedEmail);
+      if (dto.updatePayment === false && !isReservationTitular(updated))
+        await this.reservationBlocks?.paymentBlocked(normalizedEmail);
       return updated;
     }
 
@@ -330,7 +332,8 @@ export class RegisterService {
       await this.billingAdjustment?.repriceOpenDues(updated, actorEmail, session);
       return updated;
     }, { readPreference: 'primary' });
-    if (dto.updatePayment === false) await this.reservationBlocks?.paymentBlocked(normalizedEmail);
+    if (result && dto.updatePayment === false && !isReservationTitular(result))
+      await this.reservationBlocks?.paymentBlocked(normalizedEmail);
     return result;
   }
 }
